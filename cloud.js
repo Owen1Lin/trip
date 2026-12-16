@@ -317,39 +317,25 @@
     const form=element('form','','email-code-form');form.id='email-code-form';
     const label=element('label','受邀電子郵件','');label.htmlFor='auth-email';
     const email=element('input');email.id='auth-email';email.type='email';email.autocomplete='email';email.required=true;email.maxLength=254;email.placeholder='name@example.com';
-    const send=element('button','寄送驗證碼','secondary-button');send.type='submit';send.disabled=!validConfig()||config.emailCodeEnabled!==true;
-    const codeLabel=element('label','電子郵件中的驗證碼');codeLabel.htmlFor='auth-code';
-    const code=element('input');code.id='auth-code';code.type='text';code.inputMode='numeric';code.autocomplete='one-time-code';code.pattern='[0-9]{6,8}';code.maxLength=8;code.placeholder='6 位數字';
-    const verify=element('button','驗證並登入','primary-button');verify.type='button';verify.disabled=true;
-    codeLabel.hidden=true;code.hidden=true;verify.hidden=true;
-    const sent=element('p',config.emailCodeEnabled===true?'':'數字驗證碼郵件尚未啟用，請先使用 Google 登入。', 'auth-code-help');sent.id='auth-code-help';sent.setAttribute('role','status');
-    let lastEmail='',cooldownUntil=0;
+    const send=element('button','寄送登入連結','secondary-button');send.type='submit';send.disabled=!validConfig();
+    const sent=element('p','', 'auth-code-help');sent.id='auth-code-help';sent.setAttribute('role','status');
+    let cooldownUntil=0;
     const sendCode=async()=>{
       const address=email.value.trim().toLowerCase();
       if(!email.reportValidity() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))return;
-      if(config.emailCodeEnabled!==true || Date.now()<cooldownUntil)return;
-      send.disabled=true;message('正在寄送驗證碼…');
+      if(Date.now()<cooldownUntil)return;
+      send.disabled=true;message('正在寄送登入連結…');
       try{
-        await request('/auth/v1/otp',{method:'POST',auth:false,body:{email:address,create_user:true}});
-        lastEmail=address;code.required=true;codeLabel.hidden=false;code.hidden=false;verify.hidden=false;verify.disabled=false;code.focus();
+        const redirect=new URL(location.href);redirect.hash='';redirect.search='';
+        await request('/auth/v1/otp',{method:'POST',auth:false,body:{email:address,create_user:true,options:{emailRedirectTo:redirect.href}}});
         cooldownUntil=Date.now()+60000;
-        sent.textContent='已送出。請查看收件匣或垃圾郵件；驗證碼僅在 Supabase 設定的有效時間內可用。60 秒後可重寄。';
-        message('請輸入郵件中的數字驗證碼。');
-        setTimeout(()=>{if(send.isConnected)send.disabled=!validConfig()||config.emailCodeEnabled!==true;},60000);
+        sent.textContent='登入連結已寄出，請查看收件匣或垃圾郵件。開啟郵件中的連結即可登入；60 秒後可重寄。';
+        message('請開啟郵件中的登入連結。');
+        setTimeout(()=>{if(send.isConnected)send.disabled=!validConfig();},60000);
       }catch(error){message(error.message);send.disabled=false;}
     };
     form.addEventListener('submit',event=>{event.preventDefault();sendCode();});
-    verify.addEventListener('click',async()=>{
-      if(email.value.trim().toLowerCase()!==lastEmail){message('信箱已變更，請重新寄送驗證碼。');return;}
-      if(!/^[0-9]{6,8}$/.test(code.value.trim())){message('請輸入郵件中的數字驗證碼。');code.focus();return;}
-      verify.disabled=true;message('正在驗證信箱與成員資格…');
-      try{
-        const result=await request('/auth/v1/verify',{method:'POST',auth:false,body:{type:'email',email:lastEmail,token:code.value.trim()}});
-        remember(validSession({...result,expires_at:Date.now()/1000+Number(result.expires_in||3600)}));
-        await connect();
-      }catch(error){message(error.denied?error.message:'驗證碼錯誤或已過期，請核對後重試；若已過期請重新寄送。');verify.disabled=false;}
-    });
-    form.append(label,email,send,codeLabel,code,verify,sent);panel.append(form);
+    form.append(label,email,send,sent);panel.append(form);
     if (session) {
       const reconnect=element('button','重新連線','secondary-button');reconnect.type='button';reconnect.id='auth-reconnect';
       reconnect.addEventListener('click',async()=>{reconnect.disabled=true;await connect();if(reconnect.isConnected)reconnect.disabled=false;});panel.append(reconnect);
@@ -523,7 +509,7 @@
       if (callback || readStoredSession({ migrate: true })) showRestoring();
       if (callback && hash.has('access_token')) {
         remember(validSession({ access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token'),expires_at:Date.now()/1000+Number(hash.get('expires_in') || 3600) }));
-      } else if (callback) { lock('Google 登入未完成，請再試一次。');return; }
+      } else if (callback) { lock('登入連結無效或已過期，請重新寄送登入連結。');return; }
       else {
         const restore=()=>{const restored=readStoredSession({migrate:true});if(restored){if(persistentSession){session=restored;clearTabCredentials();}else remember(restored);}};
         if(navigator.locks?.request)await navigator.locks.request(`${sessionKey}-refresh`,restore);else restore();
