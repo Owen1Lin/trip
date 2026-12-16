@@ -327,7 +327,7 @@
       send.disabled=true;message('正在寄送登入連結…');
       try{
         const redirect=new URL(location.href);redirect.hash='';redirect.search='';
-        await request('/auth/v1/otp',{method:'POST',auth:false,body:{email:address,create_user:true,options:{emailRedirectTo:redirect.href}}});
+        await request(`/auth/v1/otp?redirect_to=${encodeURIComponent(redirect.href)}`,{method:'POST',auth:false,body:{email:address,create_user:true}});
         cooldownUntil=Date.now()+60000;
         sent.textContent='登入連結已寄出，請查看收件匣或垃圾郵件。開啟郵件中的連結即可登入；60 秒後可重寄。';
         message('請開啟郵件中的登入連結。');
