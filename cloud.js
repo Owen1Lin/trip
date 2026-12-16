@@ -317,17 +317,17 @@
     const form=element('form','','email-code-form');form.id='email-code-form';
     const label=element('label','受邀電子郵件','');label.htmlFor='auth-email';
     const email=element('input');email.id='auth-email';email.type='email';email.autocomplete='email';email.required=true;email.maxLength=254;email.placeholder='name@example.com';
-    const send=element('button','寄送驗證碼','secondary-button');send.type='submit';send.disabled=!validConfig();
+    const send=element('button','寄送驗證碼','secondary-button');send.type='submit';send.disabled=!validConfig()||config.emailCodeEnabled!==true;
     const codeLabel=element('label','電子郵件中的驗證碼');codeLabel.htmlFor='auth-code';
     const code=element('input');code.id='auth-code';code.type='text';code.inputMode='numeric';code.autocomplete='one-time-code';code.pattern='[0-9]{6,8}';code.maxLength=8;code.placeholder='6 位數字';
     const verify=element('button','驗證並登入','primary-button');verify.type='button';verify.disabled=true;
     codeLabel.hidden=true;code.hidden=true;verify.hidden=true;
-    const sent=element('p','', 'auth-code-help');sent.id='auth-code-help';sent.setAttribute('role','status');
+    const sent=element('p',config.emailCodeEnabled===true?'':'數字驗證碼郵件尚未啟用，請先使用 Google 登入。', 'auth-code-help');sent.id='auth-code-help';sent.setAttribute('role','status');
     let lastEmail='',cooldownUntil=0;
     const sendCode=async()=>{
       const address=email.value.trim().toLowerCase();
       if(!email.reportValidity() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))return;
-      if(Date.now()<cooldownUntil)return;
+      if(config.emailCodeEnabled!==true || Date.now()<cooldownUntil)return;
       send.disabled=true;message('正在寄送驗證碼…');
       try{
         await request('/auth/v1/otp',{method:'POST',auth:false,body:{email:address,create_user:true}});
@@ -335,7 +335,7 @@
         cooldownUntil=Date.now()+60000;
         sent.textContent='已送出。請查看收件匣或垃圾郵件；驗證碼僅在 Supabase 設定的有效時間內可用。60 秒後可重寄。';
         message('請輸入郵件中的數字驗證碼。');
-        setTimeout(()=>{if(send.isConnected)send.disabled=!validConfig();},60000);
+        setTimeout(()=>{if(send.isConnected)send.disabled=!validConfig()||config.emailCodeEnabled!==true;},60000);
       }catch(error){message(error.message);send.disabled=false;}
     };
     form.addEventListener('submit',event=>{event.preventDefault();sendCode();});

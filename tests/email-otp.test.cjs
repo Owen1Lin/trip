@@ -1,5 +1,5 @@
 // Browser acceptance with simulated Supabase OTP and RLS responses; live email is separate.
-const {browser,assert,URL_BASE,googleUser,accessToken,mockBackend,ensureLocked,addActivity,navigate}=require('./helpers.cjs');
+const {browser,assert,URL_BASE,googleUser,accessToken,mockBackend,configRoute,ensureLocked,addActivity,navigate}=require('./helpers.cjs');
 (async()=>{
  const b=await browser(),contexts=[];
  const user=googleUser('friend@example.com','33333333-3333-3333-3333-333333333333');
@@ -18,6 +18,7 @@ const {browser,assert,URL_BASE,googleUser,accessToken,mockBackend,ensureLocked,a
  }
  async function send(p){await p.locator('#auth-email').fill(user.email);await p.getByRole('button',{name:'寄送驗證碼'}).click();await p.getByRole('button',{name:'驗證並登入'}).waitFor({state:'visible'});}
  try{
+  const blocked=await setup();await configRoute(blocked.c,{url:'https://testing.supabase.co',publishableKey:'sb_publishable_testing',emailCodeEnabled:false});await blocked.p.reload();assert.equal(await blocked.p.getByRole('button',{name:'寄送驗證碼'}).isDisabled(),true);assert.match(await blocked.p.locator('#auth-code-help').textContent(),/尚未啟用/);await ensureLocked(blocked.p);
   const first=await setup();await first.p.clock.install();await ensureLocked(first.p);await send(first.p);assert.equal(first.sends(),1);
   await first.p.locator('#auth-code').fill('00000000');await first.p.getByRole('button',{name:'驗證並登入'}).click();await first.p.waitForFunction(()=>document.querySelector('.auth-status')?.textContent.includes('錯誤或已過期'));await ensureLocked(first.p);
   await first.p.locator('#auth-code').fill('99999999');await first.p.getByRole('button',{name:'驗證並登入'}).click();await first.p.waitForFunction(()=>document.querySelector('.auth-status')?.textContent.includes('錯誤或已過期'));await ensureLocked(first.p);

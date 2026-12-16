@@ -5,7 +5,7 @@ const URL_BASE = process.env.TEST_URL || 'http://127.0.0.1:3000';
 const SCOPE = 'owen-winnie-20261021';
 const USER_ID = '11111111-1111-1111-1111-111111111111';
 async function browser() { return chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox']}); }
-const publicConfig = () => ({url:'https://testing.supabase.co',publishableKey:'sb_publishable_testing'});
+const publicConfig = () => ({url:'https://testing.supabase.co',publishableKey:'sb_publishable_testing',emailCodeEnabled:true});
 async function configRoute(context, config=publicConfig()) {
   await context.route(/\/cloud-config\.js(?:\?.*)?$/, r => r.fulfill({contentType:'application/javascript',body:`window.TRIP_CLOUD_CONFIG=${JSON.stringify(config)};`}));
 }

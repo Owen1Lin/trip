@@ -27,7 +27,7 @@ values ('friend@example.com', '朋友', 'member_friend');
 驗證碼長度與有效時間依 Supabase Auth 設定。網站接受 6–8 位數字，60 秒後可重寄。Supabase 內建郵件寄送有額度與頻率限制；大量成員需配置自己的 SMTP。OAuth 回呼 URL、Site URL 與 Redirect URLs 維持 `https://owen1lin.github.io/trip/`，Google Cloud 的 Supabase callback URL 維持 `https://lezobidxashxirzijveb.supabase.co/auth/v1/callback`。
 
 目前專案免費方案使用預設郵件服務，Supabase 管理 API 拒絕修改範本（`auth.email_templates` 需升級或自訂 SMTP）。在範本可設定且已驗證實際郵件送達前，數字驗證碼登入不能視為正式可用。
-方案或 SMTP 設好後，使用已安全設定的 `SUPABASE_ACCESS_TOKEN` 執行 `NODE_USE_ENV_PROXY=1 node scripts/configure-email-otp.mjs`，再於 Supabase Auth 面板核對兩份範本及實際收信；指令不輸出權杖。
+方案或 SMTP 設好後，使用已安全設定的 `SUPABASE_ACCESS_TOKEN` 執行 `NODE_USE_ENV_PROXY=1 node scripts/configure-email-otp.mjs`，再於 Supabase Auth 面板核對兩份範本及實際收信；指令不輸出權杖。實測通過後，把 `cloud-config.js` 的 `emailCodeEnabled` 改為 `true` 並重新部署網站。未完成前，正式網站會停用寄碼按鈕並顯示原因。
 
 ## 3. 驗證共享行程
 
