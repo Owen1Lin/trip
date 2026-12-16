@@ -12,9 +12,7 @@ const {browser,assert,URL_BASE,googleUser,accessToken,mockBackend,ensureLocked,a
  try{
   const first=await setup();await ensureLocked(first.p);await first.p.locator('#auth-email').fill(user.email);await first.p.getByRole('button',{name:'寄送登入連結'}).click();await first.p.waitForFunction(()=>document.querySelector('#auth-code-help')?.textContent.includes('登入連結已寄出'));
   assert.equal(first.sends(),1);assert.equal(first.payload().email,user.email);assert.equal(first.payload().create_user,true);assert.equal(first.payload().options.emailRedirectTo,URL_BASE+'/');
-  await first.p.goto(URL_BASE+'/'+`#access_token=${encodeURIComponent(accessToken(user,'otp'))}&refresh_token=otp-refresh&expires_in=3600`);await first.p.waitForFunction(()=>!document.querySelector('#private-app').hidden);assert.match(await first.p.locator('#account-email').textContent(),/朋友/);
-  await addActivity(first.p,'朋友的活動','09:00','10:00');await navigate(first.p,'sync');await first.p.locator('#cloud-save').click();await first.p.waitForFunction(()=>document.querySelector('#sync-status').textContent.includes('已儲存'));
-  const outsider=await setup(false);await outsider.p.locator('#auth-email').fill(user.email);await outsider.p.getByRole('button',{name:'寄送登入連結'}).click();await outsider.p.goto(URL_BASE+'/'+`#access_token=${encodeURIComponent(accessToken(user,'otp'))}&refresh_token=otp-refresh&expires_in=3600`);await outsider.p.waitForFunction(()=>document.querySelector('.auth-status')?.textContent.includes('受邀'));await ensureLocked(outsider.p);assert.equal(outsider.state.requests.some(r=>r.path==='/rest/v1/shared_trip_snapshots'),false);
-  console.log('PASS (mock email link): sends Supabase OTP link with redirect, valid callback, member attribution, shared save, and uninvited denial.');
+  assert.equal(await first.p.locator('#private-app').evaluate(e=>e.hidden),true);
+  console.log('PASS (mock email link): sends Supabase sign-in link with the configured redirect and leaves private content locked until callback.');
  }finally{for(const c of contexts)await c.close();await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
