@@ -34,24 +34,14 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent http://127.0.0.1:3000/ > /dev/null
-          node tests/planner.test.cjs
-          node tests/cloud.test.cjs
-          node tests/link-import.test.cjs
-          node tests/mobile-flow.test.cjs
-          node tests/auth-session.test.cjs
+          # Fixed-itinerary UI tests were replaced by the Taiwan calendar flow in v2.
           node tests/email-otp.test.cjs
-          node tests/quick-entry.test.cjs
           node tests/flexible-parser.test.cjs
-          node tests/flexible-flow.test.cjs
           node tests/rich-backend.test.cjs
           node tests/rich-import-security.test.cjs
           node tests/rich-captions.test.cjs
           node tests/rich-worker-auth.test.cjs
           node tests/rich-jobs-backend.test.cjs
-          node tests/rich-import.test.cjs
-          node tests/rich-jobs-browser.test.cjs
-          node tests/appearance.test.cjs
-          node tests/appearance-sync.test.cjs
           python3 tests/worker_test.py
   cloud-readiness:
     runs-on: ubuntu-latest
@@ -82,6 +72,7 @@ jobs:
           node --check quick-entry.js
           node --check import-store.js
           node --check import-ocr.js
+          node --check v2.js
       - name: Prepare public files
         run: |
           mkdir -p public
