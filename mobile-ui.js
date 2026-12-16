@@ -6,7 +6,7 @@
   if (!app || !editor) return;
   const syncIndicator = document.querySelector('#sync-indicator');
   const syncStatus = document.querySelector('#sync-status');
-  const views = new Set(['itinerary', 'link-import', 'sync']);
+  const views = new Set(['itinerary', 'add', 'link-import', 'sync', 'memories']);
   let currentView = 'itinerary';
   let editorOpener = null;
   let resumableDraft = false;
@@ -186,7 +186,9 @@
     if (!button || !app.contains(button) || !unlocked()) return;
     if (button.matches('[data-close-editor]')) {
       closeEditor({ preserveDraft: true });
-    } else if (button.matches('[data-open-editor]') || button.dataset.nav === 'add') {
+    } else if (button.dataset.nav === 'add') {
+      showView('add', { focus: true });
+    } else if (button.matches('[data-open-editor]')) {
       startActivity(button);
     } else {
       showView(button.dataset.openView || button.dataset.nav, { focus: true });

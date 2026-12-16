@@ -293,7 +293,15 @@
     }catch(error){if(error.denied && attempt===generation)lock(error.message);throw error;}
   }
 
-  window.TripAuth = Object.freeze({ requireMembership, importPublicLink, importAnalysis, importJobs, getVerifiedIdentity:requireMembership, getCurrentIdentity:()=>session && member && !app.hidden && tokenUser(session)===member.id ? {...member} : null });
+  async function authedRequest(path, options = {}) {
+    await requireMembership();
+    return request(path, options);
+  }
+  async function getAccessToken() {
+    await requireMembership();
+    return session ? session.access_token : null;
+  }
+  window.TripAuth = Object.freeze({ requireMembership, importPublicLink, importAnalysis, importJobs, request: authedRequest, getAccessToken, getVerifiedIdentity:requireMembership, getCurrentIdentity:()=>session && member && !app.hidden && tokenUser(session)===member.id ? {...member} : null });
   function renderLogin(text = '') {
     panel.replaceChildren();
     const button = element('button', '使用 Google 帳號登入', 'google-sign-in');

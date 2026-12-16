@@ -1,0 +1,375 @@
+'use strict';
+/* v2: Taiwan activities (rolling calendar from today), Leaflet map,
+   memories tab, Google Maps saved-places upload, Supabase Realtime. */
+(() => {
+  const $ = s => document.querySelector(s);
+  const CATEGORIES = ['美食', '景點', '購物', '交通', '住宿', '自訂'];
+  const CAT_COLORS = { '美食': '#e07a3f', '景點': '#2e8b6e', '購物': '#b0529e', '交通': '#3f6fb5', '住宿': '#7a5fb0', '自訂': '#8a8a8a' };
+  const TW = { latMin: 21.5, latMax: 25.5, lngMin: 119, lngMax: 122.5 };
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const safeSourceUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
+  const pad = n => String(n).padStart(2, '0');
+  const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+
+  let activities = [];
+  let memories = [];
+  let selectedDate = isoOf(today());
+  let cursor = new Date(today().getFullYear(), today().getMonth(), 1);
+  let categoryFilter = '全部';
+  let map = null;
+  let markerLayer = null;
+  let markersById = new Map();
+  let importRows = [];
+  let realtimeClient = null;
+  let reloadTimer = null;
+
+  const byDate = () => {
+    const mapDates = new Map();
+    for (const a of activities) {
+      if (a.status !== 'scheduled' || !a.event_date) continue;
+      if (!mapDates.has(a.event_date)) mapDates.set(a.event_date, []);
+      mapDates.get(a.event_date).push(a);
+    }
+    return mapDates;
+  };
+  const visible = a => categoryFilter === '全部' || a.category === categoryFilter;
+  const timeLabel = a => a.start_time ? a.start_time.slice(0, 5) + (a.end_time ? `–${a.end_time.slice(0, 5)}` : '') : '時間待定';
+
+  function renderCalendar() {
+    const head = $('#v2-cal-title');
+    if (!head) return;
+    head.textContent = `${cursor.getFullYear()} 年 ${cursor.getMonth() + 1} 月`;
+    const now = today();
+    const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    $('#v2-cal-prev').disabled = cursor <= firstOfThisMonth;
+    const dates = byDate();
+    const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+    const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
+    let html = '';
+    for (let i = 0; i < first.getDay(); i++) html += '<span class="v2-day is-blank"></span>';
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(cursor.getFullYear(), cursor.getMonth(), day);
+      const iso = isoOf(d);
+      const count = (dates.get(iso) || []).filter(visible).length;
+      const cls = ['v2-day', iso === isoOf(now) ? 'is-today' : '', iso === selectedDate ? 'is-selected' : '', d < now ? 'is-past' : ''].join(' ');
+      html += `<button type="button" class="${cls}" data-v2-date="${iso}" aria-label="${iso}${count ? `，${count} 個活動` : ''}"><span>${day}</span><small>${'●'.repeat(Math.min(count, 4))}</small></button>`;
+    }
+    $('#v2-cal-grid').innerHTML = html;
+  }
+
+  function cardHtml(a) {
+    const sourceUrl = safeSourceUrl(a.source_url);
+    const src = sourceUrl
+      ? `<a class="v2-src" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.source_platform || '來源')} 原貼文 ↗</a>` : '';
+    const place = a.place && a.place !== a.title ? `<p>${esc(a.place)}</p>` : '';
+    const summary = a.summary ? `<p>${esc(a.summary)}</p>` : '';
+    return `<article class="v2-card" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
+      <div class="v2-card-top"><span class="v2-time">${esc(a.status === 'idea' ? '靈感' : timeLabel(a))}</span>
+      <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
+      ${place}${summary}${src}</article>`;
+  }
+
+  function renderLists() {
+    const dayList = activities
+      .filter(a => a.status === 'scheduled' && a.event_date === selectedDate && visible(a))
+      .sort((x, y) => String(x.start_time || '99').localeCompare(String(y.start_time || '99')));
+    $('#v2-day-title').textContent = `${selectedDate} 的活動`;
+    $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
+      : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給小M 或按「新增」。</p>';
+    const ideas = activities.filter(a => a.status === 'idea' && visible(a));
+    $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(cardHtml).join('')
+      : '<p class="v2-empty">靈感池是空的。上傳 Google 地標檔或匯入貼文，地點會先放在這裡。</p>';
+  }
+
+  function ensureMap() {
+    const el = $('#v2-map');
+    if (!el || map || typeof L === 'undefined') return;
+    map = L.map(el, { scrollWheelZoom: false }).setView([23.7, 120.95], 7);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
+  }
+
+  function renderPins() {
+    ensureMap();
+    if (!map) return;
+    markerLayer.clearLayers();
+    markersById = new Map();
+    const points = [];
+    for (const a of activities) {
+      if (!visible(a) || a.lat == null || a.lng == null) continue;
+      if (a.status === 'scheduled' && a.event_date !== selectedDate) continue;
+      const color = CAT_COLORS[a.category] || CAT_COLORS['自訂'];
+      const icon = L.divIcon({ className: '', html: `<div class="v2-pin" style="background:${color}"></div>`, iconSize: [26, 26], iconAnchor: [13, 24] });
+      const marker = L.marker([a.lat, a.lng], { icon }).addTo(markerLayer);
+      marker.bindPopup(`<strong>${esc(a.title)}</strong><br>${esc(a.status === 'idea' ? '靈感池' : `${a.event_date} ${timeLabel(a)}`)}`);
+      marker.on('click', () => highlightCard(a.id));
+      markersById.set(a.id, marker);
+      points.push([a.lat, a.lng]);
+    }
+    if (points.length) map.fitBounds(points, { padding: [36, 36], maxZoom: 14 });
+    setTimeout(() => map.invalidateSize(), 60);
+  }
+
+  function highlightCard(id) {
+    const card = document.getElementById(`v2-card-${id}`);
+    if (!card) return;
+    document.querySelectorAll('.v2-card.is-highlight').forEach(c => c.classList.remove('is-highlight'));
+    card.classList.add('is-highlight');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function renderFilters() {
+    $('#v2-filters').innerHTML = ['全部', ...CATEGORIES].map(c =>
+      `<button type="button" class="v2-chip${c === categoryFilter ? ' is-on' : ''}" data-v2-cat="${c}">${c}</button>`).join('');
+  }
+
+  function renderAll() { renderCalendar(); renderFilters(); renderLists(); renderPins(); }
+
+  function renderMemories() {
+    const box = $('#v2-memory-list');
+    if (!box) return;
+    if (!memories.length) { box.innerHTML = '<p class="v2-empty">還沒有回憶卡。</p>'; return; }
+    box.innerHTML = memories.map(m => {
+      const photos = (Array.isArray(m.photos) ? m.photos : [])
+        .map(p => typeof p === 'string' ? p : p?.url).filter(Boolean)
+        .map(url => `<img src="${esc(url)}" alt="" loading="lazy">`).join('');
+      const acts = (Array.isArray(m.activities) ? m.activities : [])
+        .map(a => `${a.startTime ? `${a.startTime} ` : ''}${a.place || a.title || ''}`).filter(Boolean).join('、');
+      return `<article class="v2-memory">
+        <div class="v2-memory-head"><span>${esc(m.memory_date || '')}</span><h3>${esc(m.title)}</h3></div>
+        <div class="v2-memory-body">${esc(m.summary || '')}${m.body ? `\n\n${esc(m.body)}` : ''}${acts ? `\n\n當天紀錄：${esc(acts)}` : ''}</div>
+        ${photos ? `<div class="v2-memory-photos">${photos}</div>` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  async function loadData() {
+    if (!window.TripAuth?.request) return;
+    const [acts, mems] = await Promise.all([
+      window.TripAuth.request('/rest/v1/trip_activities?select=*&order=event_date.asc.nullslast,start_time.asc.nullslast,created_at.asc'),
+      window.TripAuth.request('/rest/v1/trip_memories?select=*&order=memory_date.desc.nullslast,created_at.desc')
+    ]);
+    activities = Array.isArray(acts) ? acts : [];
+    memories = Array.isArray(mems) ? mems : [];
+    renderAll();
+    renderMemories();
+  }
+
+  function scheduleReload() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => loadData().catch(() => {}), 350);
+  }
+
+  async function startRealtime() {
+    if (realtimeClient || typeof supabase === 'undefined' || !window.TripAuth?.getAccessToken) return;
+    const config = window.TRIP_CLOUD_CONFIG || {};
+    if (!config.url || !config.publishableKey) return;
+    realtimeClient = supabase.createClient(config.url, config.publishableKey);
+    const token = await window.TripAuth.getAccessToken().catch(() => null);
+    if (token) realtimeClient.realtime.setAuth(token);
+    realtimeClient
+      .channel('trip-v2-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_activities' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_memories' }, scheduleReload)
+      .subscribe();
+  }
+
+  /* ---- Google Maps saved-places upload (Takeout CSV / JSON / KML) ---- */
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        if (row.some(c => c.trim())) rows.push(row);
+        row = [];
+      } else cell += ch;
+    }
+    row.push(cell);
+    if (row.some(c => c.trim())) rows.push(row);
+    if (!rows.length) return [];
+    const head = rows[0].map(h => h.trim().toLowerCase());
+    const pick = (r, names) => { const idx = head.findIndex(h => names.includes(h)); return idx >= 0 ? r[idx] : ''; };
+    return rows.slice(1).map(r => ({
+      title: pick(r, ['title', 'name', '名稱']) || r[0] || '',
+      notes: pick(r, ['note', 'notes', 'comment', '備註']),
+      source_url: pick(r, ['url', 'link']),
+      lat: parseFloat(pick(r, ['lat', 'latitude', '緯度'])),
+      lng: parseFloat(pick(r, ['lng', 'lon', 'longitude', '經度']))
+    }));
+  }
+
+  function coordsFromUrl(url) {
+    const m = String(url || '').match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(url || '').match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+    return m ? { lat: parseFloat(m[1]), lng: parseFloat(m[2]) } : { lat: NaN, lng: NaN };
+  }
+
+  function parseJsonPlaces(text) {
+    const data = JSON.parse(text);
+    const features = Array.isArray(data?.features) ? data.features
+      : Array.isArray(data) ? data : [];
+    return features.map(f => {
+      const props = f.properties || f;
+      const coords = f.geometry?.coordinates;
+      const fromUrl = coordsFromUrl(props.google_maps_url || props.url || props.URL);
+      return {
+        title: props.Title || props.title || props.name || props.Name || '',
+        notes: props.Comment || props.note || props.notes || '',
+        source_url: props.google_maps_url || props.url || props.URL || '',
+        lat: Array.isArray(coords) ? Number(coords[1]) : fromUrl.lat,
+        lng: Array.isArray(coords) ? Number(coords[0]) : fromUrl.lng
+      };
+    });
+  }
+
+  function parseKml(text) {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    return [...doc.getElementsByTagName('Placemark')].map(pm => {
+      const name = pm.getElementsByTagName('name')[0]?.textContent || '';
+      const desc = pm.getElementsByTagName('description')[0]?.textContent || '';
+      const coordText = pm.getElementsByTagName('coordinates')[0]?.textContent || '';
+      const [lng, lat] = coordText.trim().split(',').map(Number);
+      return { title: name, notes: desc.replace(/<[^>]*>/g, ' ').trim(), source_url: '', lat, lng };
+    });
+  }
+
+  function inTaiwan(r) {
+    return Number.isFinite(r.lat) && Number.isFinite(r.lng)
+      && r.lat >= TW.latMin && r.lat <= TW.latMax && r.lng >= TW.lngMin && r.lng <= TW.lngMax;
+  }
+
+  async function handlePlacesFile(file) {
+    const status = $('#v2-import-status');
+    const preview = $('#v2-import-preview');
+    try {
+      const text = await file.text();
+      const lower = file.name.toLowerCase();
+      let rows;
+      if (lower.endsWith('.kml')) rows = parseKml(text);
+      else if (lower.endsWith('.json') || lower.endsWith('.geojson')) rows = parseJsonPlaces(text);
+      else rows = parseCsv(text);
+      rows = rows.map(r => {
+        if (!Number.isFinite(r.lat) || !Number.isFinite(r.lng)) Object.assign(r, coordsFromUrl(r.source_url));
+        return r;
+      }).filter(r => r.title.trim());
+      importRows = rows.filter(inTaiwan);
+      const skipped = rows.length - importRows.length;
+      status.textContent = `讀到 ${rows.length} 個地標，台灣範圍內 ${importRows.length} 個${skipped ? `（略過 ${skipped} 個，含無座標或不在台灣）` : ''}。勾選要加入靈感池的：`;
+      preview.hidden = !importRows.length;
+      preview.innerHTML = importRows.map((r, i) =>
+        `<label><input type="checkbox" data-v2-import="${i}" checked><span><strong>${esc(r.title)}</strong><br>${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}${r.notes ? ` · ${esc(r.notes.slice(0, 60))}` : ''}</span></label>`).join('');
+      $('#v2-import-confirm').hidden = !importRows.length;
+    } catch (error) {
+      status.textContent = `讀取失敗：${error.message}。請確認是 Google Takeout 匯出的 CSV／JSON／KML。`;
+    }
+  }
+
+  async function confirmImport() {
+    const status = $('#v2-import-status');
+    const actor = window.TripAuth?.getCurrentIdentity?.()?.actor || 'member_muse';
+    const selected = [...document.querySelectorAll('[data-v2-import]:checked')]
+      .map(cb => importRows[Number(cb.dataset.v2Import)]).filter(Boolean);
+    if (!selected.length) { status.textContent = '沒有勾選任何地標。'; return; }
+    status.textContent = `正在加入 ${selected.length} 個地標…`;
+    try {
+      await window.TripAuth.request('/rest/v1/trip_activities', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: selected.map(r => ({
+          title: r.title.trim().slice(0, 150), place: r.title.trim().slice(0, 150),
+          category: '自訂', summary: '', notes: String(r.notes || '').slice(0, 2000),
+          source_platform: 'Google Maps', source_url: r.source_url || '',
+          lat: r.lat, lng: r.lng, status: 'idea', created_by: actor
+        }))
+      });
+      status.textContent = `已加入 ${selected.length} 個地標到靈感池，地圖上看得到。`;
+      importRows = [];
+      $('#v2-import-preview').hidden = true;
+      $('#v2-import-confirm').hidden = true;
+      await loadData();
+    } catch (error) {
+      status.textContent = `加入失敗：${error.message}`;
+    }
+  }
+
+  /* ---- Add Taiwan activity form ---- */
+  async function submitActivity(event) {
+    event.preventDefault();
+    const status = $('#v2-add-status');
+    const value = id => document.getElementById(id).value.trim();
+    const actor = window.TripAuth?.getCurrentIdentity?.()?.actor || 'member_muse';
+    const body = {
+      title: value('v2-add-title'), place: value('v2-add-place'),
+      category: value('v2-add-category'), event_date: value('v2-add-date') || null,
+      start_time: value('v2-add-start') || null, end_time: value('v2-add-end') || null,
+      summary: value('v2-add-summary'), notes: value('v2-add-notes'),
+      source_platform: value('v2-add-platform'), source_url: value('v2-add-url'),
+      lat: value('v2-add-lat') ? Number(value('v2-add-lat')) : null,
+      lng: value('v2-add-lng') ? Number(value('v2-add-lng')) : null,
+      status: value('v2-add-date') ? 'scheduled' : 'idea', created_by: actor
+    };
+    status.textContent = '正在儲存…';
+    try {
+      await window.TripAuth.request('/rest/v1/trip_activities', {
+        method: 'POST', headers: { Prefer: 'return=minimal' }, body
+      });
+      status.textContent = '已儲存，行程頁即時更新。';
+      event.target.reset();
+      if (body.event_date) selectedDate = body.event_date;
+      await loadData();
+      window.TripMobileUI?.showView('itinerary');
+    } catch (error) {
+      status.textContent = `儲存失敗：${error.message}`;
+    }
+  }
+
+  function bind() {
+    $('#v2-cal-prev')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); renderCalendar(); });
+    $('#v2-cal-next')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); renderCalendar(); });
+    $('#v2-cal-today')?.addEventListener('click', () => {
+      const now = today();
+      cursor = new Date(now.getFullYear(), now.getMonth(), 1);
+      selectedDate = isoOf(now);
+      renderAll();
+    });
+    document.addEventListener('click', event => {
+      const day = event.target.closest('[data-v2-date]');
+      if (day) { selectedDate = day.dataset.v2Date; renderAll(); return; }
+      const chip = event.target.closest('[data-v2-cat]');
+      if (chip) { categoryFilter = chip.dataset.v2Cat; renderAll(); return; }
+      const card = event.target.closest('[data-v2-card]');
+      if (card && !event.target.closest('a')) {
+        const marker = markersById.get(card.dataset.v2Card);
+        if (marker && map) { map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14)); marker.openPopup(); }
+        highlightCard(card.dataset.v2Card);
+      }
+    });
+    $('#v2-places-file')?.addEventListener('change', event => {
+      const file = event.target.files?.[0];
+      if (file) handlePlacesFile(file);
+    });
+    $('#v2-import-confirm')?.addEventListener('click', confirmImport);
+    $('#v2-add-form')?.addEventListener('submit', submitActivity);
+  }
+
+  bind();
+  window.addEventListener('trip-member-ready', () => {
+    loadData().catch(error => {
+      const box = $('#v2-day-list');
+      if (box) box.innerHTML = `<p class="v2-empty">載入台灣活動失敗：${esc(error.message)}。請確認已執行 supabase/taiwan-activities.sql。</p>`;
+    });
+    startRealtime();
+  });
+})();
