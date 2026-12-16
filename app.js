@@ -4,6 +4,8 @@ const $ = selector => document.querySelector(selector);
 const SCOPE = 'owen-winnie-20261021';
 const keyFor = identity => `trip-private-session-v2-${SCOPE}-${identity.userId}`;
 const ACTOR_NAMES = { owen: '歐文', winnie: '溫妮', unknown: '未署名' };
+const validActor = value => typeof value === 'string' && /^(?:owen|winnie|unknown|member_[a-z0-9_]{2,32})$/.test(value);
+const actorName = value => ACTOR_NAMES[value] || (validActor(value) ? `成員 ${value.slice(7).replaceAll('_',' ')}` : '未署名');
 const attribution = value => value === undefined ? 'unknown' : value;
 const currentActor = () => session.actor;
 const PERIODS = { morning: '上午', afternoon: '下午', pending: '時間待確認' };
@@ -26,7 +28,7 @@ const validTiming = activity => (activity.startTime === '' || time(activity.star
 const followingDate = date => { const value = new Date(`${date}T00:00:00Z`); value.setUTCDate(value.getUTCDate()+1); return value.toISOString().slice(0,10); };
 const newId = () => crypto.randomUUID();
 const authorized = () => session !== null;
-function requireAuth() { if (!authorized()) throw new Error('請先以獲授權的 Google 帳號登入。'); }
+function requireAuth() { if (!authorized()) throw new Error('請先以受邀信箱登入。'); }
 function toast(message) { const element = $('#toast'); element.textContent = message; element.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => element.classList.remove('visible'), 3500); }
 function node(tag, className, text) { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; }
 function text(value, max, optional = false) { return typeof value === 'string' && value.length <= max && (optional || value.trim().length > 0); }
@@ -44,7 +46,7 @@ function validateTrips(trips) {
     if (!Array.isArray(day) || day.length > 100) fail();
     return day.map(activity => {
       if (!activity || typeof activity.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(activity.id) || ids.has(activity.id) || !validTiming(activity) || !['morning','afternoon','pending','noon','evening'].includes(activity.period) || !CATEGORIES.includes(activity.category) || !ACTIVITY_COLORS.includes(activityColor(activity)) || !text(activity.place, 150) || !text(activity.shopping, 2000, true) || !text(activity.notes, 5000, true) || typeof activity.completed !== 'boolean' || !Array.isArray(activity.fields) || activity.fields.length > 20) fail();
-      if (!Object.hasOwn(ACTOR_NAMES, attribution(activity.createdBy)) || !Object.hasOwn(ACTOR_NAMES, attribution(activity.updatedBy))) fail();
+      if (!validActor(attribution(activity.createdBy)) || !validActor(attribution(activity.updatedBy))) fail();
       const notes=mergeNotes(activity.shopping,activity.notes);
       if (!text(notes,5000,true)) fail();
       ids.add(activity.id);
@@ -221,12 +223,12 @@ function render() {
       const details=node('details','activity-details');
       const summary=node('summary','activity-row');
       const timing=activity.startTime ? `${activity.startTime}–${endOffset(activity)===1 ? '翌' : ''}${activity.endTime || '待確認'}` : '時間待確認';
-      summary.append(node('span','row-time',timing),node('span','row-category category-badge',categoryLabel(activity.category)),node('span','row-title',activity.place),node('span',`row-actor actor-badge actor-${activity.createdBy}`,ACTOR_NAMES[activity.createdBy]));
+      summary.append(node('span','row-time',timing),node('span','row-category category-badge',categoryLabel(activity.category)),node('span','row-title',activity.place),node('span',`row-actor actor-badge actor-${activity.createdBy}`,actorName(activity.createdBy)));
       if (endOffset(activity)===1) summary.querySelector('.row-time').append(node('span','cross-day-badge','跨日 +1'));
       const content=node('div','activity-content');
       content.append(node('p','activity-date-range',`${DATES[activeDay]} ${activity.startTime || '時間待確認'} 至 ${endOffset(activity)===1 ? followingDate(DATES[activeDay]) : DATES[activeDay]} ${activity.endTime || '時間待確認'}（日本時間）`));
       content.append(node('h4','',activity.place));
-      content.append(node('span',`actor-badge actor-${activity.updatedBy}`,`${ACTOR_NAMES[activity.updatedBy]}更新`));
+      content.append(node('span',`actor-badge actor-${activity.updatedBy}`,`${actorName(activity.updatedBy)}更新`));
       if (activity.notes) content.append(node('h5','','備註'),node('p','activity-notes',activity.notes));
       activity.fields.forEach(field=>content.append(node('h5','',field.label),node('p','',field.value)));
       const completedLabel=node('label','completed-toggle'),completed=node('input'); completed.type='checkbox'; completed.checked=activity.completed;completed.setAttribute('aria-label',`標記完成：${activity.place}`);
@@ -330,6 +332,7 @@ function lock({preserveDraft=false} = {}) {
     preservedDraftKey=null;
   }
   sessionGeneration++; session=null; trip=null; activeDay=0;
+  for(const actor of Object.keys(ACTOR_NAMES))if(!['owen','winnie','unknown'].includes(actor))delete ACTOR_NAMES[actor];
   window.dispatchEvent(new CustomEvent('trip-planner-locked'));
   resetEditor(); $('#day-tabs').replaceChildren(); $('#activity-list').replaceChildren(); $('#day-summary').textContent=''; $('#storage-status').textContent=''; $('#sync-status').textContent=''; $('#account-email').textContent=''; $('#account-email').className='account-email'; $('#import-file').value=''; $('#toast').textContent=''; $('#toast').classList.remove('visible'); clearTimeout(toast.timer);
   if ($('#day-progress')) $('#day-progress').textContent=''; if ($('#editor-date')) $('#editor-date').textContent='';
@@ -342,11 +345,13 @@ async function unlock() {
   if (generation!==sessionGeneration) throw new Error('登入狀態已變更，請重新登入。');
   const userId=identity?.userId || identity?.id;
   const email=typeof identity?.email==='string'?identity.email.toLowerCase():'';
-  if (typeof userId!=='string'||!userId||identity.scope!==SCOPE||!email.endsWith('@gmail.com')||!['owen','winnie'].includes(identity.actor)) throw new Error('此 Google 帳號未獲授權使用共同空間。');
+  if (typeof userId!=='string'||!userId||identity.scope!==SCOPE||!email.includes('@')||!validActor(identity.actor)||identity.actor==='unknown') throw new Error('此信箱未獲授權使用共同空間。');
+  for(const person of identity.directory || [])if(validActor(person.actor)&&typeof person.display_name==='string'&&person.display_name.length<=40)ACTOR_NAMES[person.actor]=person.display_name;
+  if(typeof identity.displayName==='string'&&identity.displayName.length<=40)ACTOR_NAMES[identity.actor]=identity.displayName;
   session={userId,email,scope:SCOPE,actor:identity.actor}; trip=emptyTrip(); let restoredDraft=false;
   if(preservedDraftKey && preservedDraftKey!==keyFor(session)) { try { sessionStorage.removeItem(preservedDraftKey); } catch {} }
   preservedDraftKey=null;
-  $('#account-email').textContent=`${ACTOR_NAMES[session.actor]} · ${email}`;
+  $('#account-email').textContent=`${actorName(session.actor)} · ${email}`;
   $('#account-email').className=`account-email actor-${session.actor}`;
   try { const raw=sessionStorage.getItem(keyFor(session)); if(raw) { const value=JSON.parse(raw); if(value.version!==2) throw new Error('version'); trip=validateTrips(value.trips)[0]; restoredDraft=true; } $('#storage-status').textContent='本次登入暫存已就緒；請從雲端載入共同手帳。'; }
   catch { $('#storage-status').textContent='登入暫存無法讀取，請從雲端載入或匯入備份。'; }

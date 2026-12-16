@@ -408,6 +408,14 @@ p {
   --actor-paper:#f9eaf2;
   --actor-line:#d9a2be
 }
+.actor-badge[class*="actor-member_"],.account-email[class*="actor-member_"] {
+  --actor-ink:#246c58;
+  --actor-paper:#e3f5ea;
+  --actor-line:#82b99b;
+  color:var(--actor-ink);
+  background:var(--actor-paper)
+}
+.activity-card[class*="actor-member_"] { border-left:3px solid #82b99b }
 
 .actor-badge {
   display:inline-flex;
@@ -1121,6 +1129,18 @@ body.mobile-editor-open {
   line-height:1.9;
   color:var(--muted)
 }
+#email-code-form {
+  display:grid;
+  gap:9px;
+  margin-top:18px;
+  text-align:left;
+  border-top:1px solid #d9e2d4;
+  padding-top:18px
+}
+#email-code-form label { font-size:13px;font-weight:600 }
+#email-code-form input { width:100%;min-height:46px;padding:10px 12px;border:1px solid #bdcdbb;border-radius:9px;font:inherit }
+#email-code-form button { min-height:46px }
+#email-code-form .auth-code-help { margin:0 }
 
 .google-sign-in {
   display:inline-flex;

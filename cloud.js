@@ -1,4 +1,4 @@
-/* Google login and a private, shared Supabase travel document. */
+/* Supabase email code and Google login for a private shared travel document. */
 (() => {
   const config = window.TRIP_CLOUD_CONFIG || {};
   const scope = 'owen-winnie-20261021';
@@ -132,8 +132,9 @@
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
       });
       const text = await response.text();
-      if (path === '/auth/v1/token?grant_type=refresh_token' && response.status === 400) throw rejected('登入已失效，請重新使用 Google 登入。');
-      if (response.status === 401) throw rejected('登入已失效，請重新使用 Google 登入。');
+      if (path === '/auth/v1/verify' && [400,403,422].includes(response.status)) throw new Error('驗證碼錯誤或已過期，請核對後重試；若已過期請重新寄送。');
+      if (path === '/auth/v1/token?grant_type=refresh_token' && response.status === 400) throw rejected('登入已失效，請重新登入。');
+      if (response.status === 401) throw rejected('登入已失效，請重新登入。');
       if (response.status === 403) throw rejected('這個帳號尚未獲准使用專屬空間。');
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { throw new Error('服務回應格式異常，請稍後再試。'); }
@@ -156,7 +157,7 @@
     } finally { clearTimeout(timeout);signal?.removeEventListener('abort',abort); }
   }
   async function refreshSession() {
-    if (!session) throw rejected('請先使用 Google 登入。');
+    if (!session) throw rejected('請先登入。');
     if (!refreshInFlight) {
       const attempt = generation;
       const refresh = async () => {
@@ -224,7 +225,7 @@
     return flight.promise;
   }
   async function verifyMembership() {
-    if (!session || !validConfig()) throw rejected('請先使用 Google 登入。');
+    if (!session || !validConfig()) throw rejected('請先登入。');
     const attempt = generation;
     try {
       await refreshSession();
@@ -234,18 +235,20 @@
       try {
         const part = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
         claims = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')));
-      } catch { throw rejected('登入資訊不完整，請重新使用 Google 登入。'); }
+      } catch { throw rejected('登入資訊不完整，請重新登入。'); }
       const oauth = Array.isArray(claims.amr) && claims.amr.some(entry => entry.method === 'oauth');
-      if (!user?.id || !/^[^@\s]+@gmail\.com$/.test(email || '') || !oauth || claims.sub !== user.id
-        || !user.email_confirmed_at || !Array.isArray(user.identities)
-        || !user.identities.some(i => i.provider === 'google' && i.identity_data?.email?.toLowerCase() === email)) {
-        throw rejected('請使用獲邀請的 Gmail 帳號，透過 Google 登入。');
+      const emailCode = Array.isArray(claims.amr) && claims.amr.some(entry => entry.method === 'otp');
+      const googleIdentity = Array.isArray(user?.identities) && user.identities.some(i => i.provider === 'google' && i.identity_data?.email?.toLowerCase() === email);
+      if (!user?.id || !email || claims.sub !== user.id || !user.email_confirmed_at || !(oauth && googleIdentity || emailCode)) {
+        throw rejected('請使用獲邀請的信箱登入。');
       }
       const members = await request('/rest/v1/private_trip_members?select=email,display_name,actor');
       if (!Array.isArray(members) || members.length !== 1 || members[0].email !== email
-        || !['owen', 'winnie'].includes(members[0].actor)) throw rejected('這個 Gmail 尚未獲准使用專屬空間。');
+        || !/^(?:owen|winnie|member_[a-z0-9_]{1,40})$/.test(members[0].actor)) throw rejected('這個信箱尚未受邀使用共同手帳。');
+      const directory = await request('/rest/v1/rpc/private_trip_member_directory', {method:'POST',body:{}});
+      if (!Array.isArray(directory) || !directory.some(person => person.actor === members[0].actor)) throw rejected('無法確認成員名單。');
       if (attempt !== generation) throw rejected('已登出，請重新登入。');
-      member = { id: user.id, email, scope, actor: members[0].actor, displayName: members[0].display_name };
+      member = { id: user.id, email, scope, actor: members[0].actor, displayName: members[0].display_name, directory };
       return { ...member };
     } catch (error) {
       if (attempt === generation && (error.denied || error.accountChanged)) lock(error.message, { forget: Boolean(error.denied), ...(error.accountChanged ? {preserveDraft:false}: {}) });
@@ -311,6 +314,42 @@
     authStatus = element('p', text || (!validConfig() ? '登入服務尚未設定，請通知歐文。' : ''), 'auth-status');
     authStatus.setAttribute('role', 'status'); authStatus.setAttribute('aria-live', 'polite');
     panel.append(button);
+    const form=element('form','','email-code-form');form.id='email-code-form';
+    const label=element('label','受邀電子郵件','');label.htmlFor='auth-email';
+    const email=element('input');email.id='auth-email';email.type='email';email.autocomplete='email';email.required=true;email.maxLength=254;email.placeholder='name@example.com';
+    const send=element('button','寄送驗證碼','secondary-button');send.type='submit';send.disabled=!validConfig();
+    const codeLabel=element('label','電子郵件中的驗證碼');codeLabel.htmlFor='auth-code';
+    const code=element('input');code.id='auth-code';code.type='text';code.inputMode='numeric';code.autocomplete='one-time-code';code.pattern='[0-9]{6,8}';code.maxLength=8;code.placeholder='6 位數字';
+    const verify=element('button','驗證並登入','primary-button');verify.type='button';verify.disabled=true;
+    codeLabel.hidden=true;code.hidden=true;verify.hidden=true;
+    const sent=element('p','', 'auth-code-help');sent.id='auth-code-help';sent.setAttribute('role','status');
+    let lastEmail='',cooldownUntil=0;
+    const sendCode=async()=>{
+      const address=email.value.trim().toLowerCase();
+      if(!email.reportValidity() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))return;
+      if(Date.now()<cooldownUntil)return;
+      send.disabled=true;message('正在寄送驗證碼…');
+      try{
+        await request('/auth/v1/otp',{method:'POST',auth:false,body:{email:address,create_user:true}});
+        lastEmail=address;code.required=true;codeLabel.hidden=false;code.hidden=false;verify.hidden=false;verify.disabled=false;code.focus();
+        cooldownUntil=Date.now()+60000;
+        sent.textContent='已送出。請查看收件匣或垃圾郵件；驗證碼僅在 Supabase 設定的有效時間內可用。60 秒後可重寄。';
+        message('請輸入郵件中的數字驗證碼。');
+        setTimeout(()=>{if(send.isConnected)send.disabled=!validConfig();},60000);
+      }catch(error){message(error.message);send.disabled=false;}
+    };
+    form.addEventListener('submit',event=>{event.preventDefault();sendCode();});
+    verify.addEventListener('click',async()=>{
+      if(email.value.trim().toLowerCase()!==lastEmail){message('信箱已變更，請重新寄送驗證碼。');return;}
+      if(!/^[0-9]{6,8}$/.test(code.value.trim())){message('請輸入郵件中的數字驗證碼。');code.focus();return;}
+      verify.disabled=true;message('正在驗證信箱與成員資格…');
+      try{
+        const result=await request('/auth/v1/verify',{method:'POST',auth:false,body:{type:'email',email:lastEmail,token:code.value.trim()}});
+        remember(validSession({...result,expires_at:Date.now()/1000+Number(result.expires_in||3600)}));
+        await connect();
+      }catch(error){message(error.denied?error.message:'驗證碼錯誤或已過期，請核對後重試；若已過期請重新寄送。');verify.disabled=false;}
+    });
+    form.append(label,email,send,codeLabel,code,verify,sent);panel.append(form);
     if (session) {
       const reconnect=element('button','重新連線','secondary-button');reconnect.type='button';reconnect.id='auth-reconnect';
       reconnect.addEventListener('click',async()=>{reconnect.disabled=true;await connect();if(reconnect.isConnected)reconnect.disabled=false;});panel.append(reconnect);
@@ -329,7 +368,7 @@
     if(forget || !preserveDraft)member = null;
     revision = null;
     const email = document.querySelector('#account-email');
-    if (email) { email.textContent = ''; email.classList.remove('actor-owen', 'actor-winnie'); }
+    if (email) { email.textContent = ''; email.className='account-email'; }
     renderLogin([text,storageNotice].filter(Boolean).join(' '));
     renderSaveReminder();
   }
@@ -357,7 +396,7 @@
     initialLoading = true;
     const email = document.querySelector('#account-email');
     email.textContent = `${member.displayName} · ${member.email}`;
-    email.classList.remove('actor-owen', 'actor-winnie'); email.classList.add(`actor-${member.actor}`);
+    email.className=`account-email actor-${member.actor}`;
     if (restoring) restoring.hidden = true;
     screen.hidden = true; app.hidden = false; app.inert = false;
     window.dispatchEvent(new CustomEvent('trip-member-ready',{detail:{id:identity.id,scope:identity.scope}}));
@@ -443,7 +482,7 @@
   }));
   document.querySelector('#sign-out').addEventListener('click', async () => {
     if (!session || !confirm('確定登出？尚未儲存的修改將清除，請先儲存或匯出備份。')) return;
-    const token = session.access_token; lock('已登出。再次使用時，請以 Google 登入。');
+    const token = session.access_token; lock('已登出。再次使用時，請重新登入。');
     try { await request('/auth/v1/logout?scope=local', { method: 'POST', auth: false, headers: { Authorization: `Bearer ${token}` } }); }
     catch { /* Local logout is immediate, including when the network is unavailable. */ }
   });

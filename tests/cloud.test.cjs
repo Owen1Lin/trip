@@ -6,7 +6,7 @@ const {browser,assert,URL_BASE,SCOPE,googleUser,authHash,mockBackend,login,ensur
  try{
   await denied({user:googleUser('outsider@gmail.com'),member:false});
   const nongoogle=googleUser();nongoogle.app_metadata={provider:'email',providers:['email']};nongoogle.identities=[{provider:'email'}];await denied({user:nongoogle});
-  await denied({user:googleUser(),authMethod:'otp'});
+  await denied({user:googleUser('outsider@gmail.com'),authMethod:'otp',member:false});
   const linked=googleUser();linked.app_metadata={provider:'email',providers:['email','google']};
   const linkedContext=await b.newContext();await mockBackend(linkedContext,{user:linked});const linkedPage=await linkedContext.newPage();await login(linkedPage,linked);assert.ok(await linkedPage.locator('#private-app').evaluate(e=>!e.hidden));await linkedContext.close();
   await denied({status:429});
@@ -15,7 +15,7 @@ const {browser,assert,URL_BASE,SCOPE,googleUser,authHash,mockBackend,login,ensur
   await oauthPage.locator('#google-sign-in').click();await oauthPage.waitForFunction(()=>document.querySelector('.auth-status').textContent.includes('Google') && !document.querySelector('#google-sign-in').disabled);await ensureLocked(oauthPage);
   await oauth.unroute('https://testing.supabase.co/auth/v1/settings');const authorizeP=oauthPage.waitForRequest(r=>r.url().includes('/auth/v1/authorize'));await oauthPage.locator('#google-sign-in').click();const authorize=new URL((await authorizeP).url());assert.equal(authorize.searchParams.get('provider'),'google');assert.equal(authorize.searchParams.get('prompt'),'select_account');assert.equal(authorize.searchParams.get('redirect_to'),URL_BASE+'/');await oauth.close();
   const c=await b.newContext();const state=await mockBackend(c);const p=await c.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
-  await p.goto(URL_BASE);await ensureLocked(p);assert.equal(await p.locator('#auth-panel input[type="email"]').count(),0);
+  await p.goto(URL_BASE);await ensureLocked(p);assert.equal(await p.locator('#auth-panel input[type="email"]').count(),1);
   // OAuth navigation uses Google's provider, not an email-only login route.
   const googleLink=p.getByRole('button',{name:/Google/});assert.equal(await googleLink.count(),1);
   await login(p);assert.ok(!p.url().includes('access_token')&&!p.url().includes('refresh_token'));await addActivity(p,'兩人共享活動','09:00','10:00');
@@ -37,6 +37,6 @@ const {browser,assert,URL_BASE,SCOPE,googleUser,authHash,mockBackend,login,ensur
   let release;const delayed=new Promise(resolve=>{release=resolve;});let hit;const fetched=new Promise(resolve=>{hit=resolve;});
   await other.route('https://testing.supabase.co/rest/v1/shared_trip_snapshots?**',async r=>{hit();await delayed;try{await r.fulfill({contentType:'application/json',body:JSON.stringify([{trips:valid,updated_at:'2026-10-14T11:01:00Z'}])});}catch{}});
   await navigate(op,'sync');await op.locator('#cloud-load').click();await fetched;await signOut(op);await ensureLocked(op);release();await op.waitForTimeout(200);await ensureLocked(op);assert.equal(await op.evaluate(()=>sessionStorage.getItem('trip-google-session-v2')),null);await other.close();
-  console.log('PASS (mock API): unauthorized/non-Google/OTP rejection, linked Google OAuth acceptance, rate limits, two-member same-scope snapshots, actor attribution, invalid remote preservation, conflict rejection, draft reload preservation, stale draft conflict, revoked membership lock, OAuth URL/config, callback token clearing, pending-response logout race. Real Google OAuth and RLS remain unverified.');
+  console.log('PASS (mock API): unauthorized and non-Google OAuth rejection, uninvited OTP denial, linked Google OAuth acceptance, rate limits, shared snapshots, actor attribution, invalid remote preservation, conflict rejection, draft reload preservation, stale draft conflict, revoked membership lock, OAuth URL/config, callback token clearing, pending-response logout race. Real OAuth remains unverified.');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

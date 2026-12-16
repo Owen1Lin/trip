@@ -35,7 +35,8 @@ async function mockBackend(context, options={}) {
     else if(u.pathname==='/auth/v1/user')body=state.user;
     else if(u.pathname==='/auth/v1/token')body={access_token:accessToken(state.user,state.authMethod || 'oauth'),refresh_token:'test-refresh',expires_in:3600,user:state.user};
     else if(u.pathname==='/auth/v1/logout')body={};
-    else if(u.pathname==='/rest/v1/private_trip_members')body=state.member?[{email:state.user.email,display_name:state.user.email.startsWith('owentravel')?'歐文':'溫妮',actor:state.user.email.startsWith('owentravel')?'owen':'winnie'}]:[];
+    else if(u.pathname==='/rest/v1/private_trip_members')body=state.member?[{email:state.user.email,display_name:state.displayName || (state.user.email.startsWith('owentravel')?'歐文':'溫妮'),actor:state.actor || (state.user.email.startsWith('owentravel')?'owen':'winnie')}]:[];
+    else if(u.pathname==='/rest/v1/rpc/private_trip_member_directory')body=state.member?(state.directory || [{actor:state.actor || (state.user.email.startsWith('owentravel')?'owen':'winnie'),display_name:state.displayName || (state.user.email.startsWith('owentravel')?'歐文':'溫妮')}]):[];
     else if(u.pathname==='/rest/v1/shared_trip_snapshots'){
       if(method==='GET')body=state.snapshot?[state.snapshot]:[];
       else if(method==='POST'){state.snapshot={trips:record.body.trips,updated_at:'2026-10-14T10:00:00Z',updated_by:state.user.id};body=[state.snapshot];}
