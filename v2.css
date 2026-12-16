@@ -46,3 +46,17 @@
 .v2-import-preview label{display:flex;gap:9px;align-items:flex-start;padding:7px 0;font-size:.92rem;line-height:1.45}
 .v2-status{font-size:.9rem;opacity:.8;min-height:1.4em}
 @media (min-width:760px){#v2-map{height:380px}.v2-day{min-height:64px}}
+.v2-inbox{border:2px solid #174e46;border-radius:16px;padding:14px;margin:4px 0 16px;background:rgba(23,78,70,.06)}
+.v2-inbox h2{margin:0 0 4px;font-size:1.12rem}
+.v2-inbox p{margin:0 0 10px;font-size:.9rem;opacity:.78;line-height:1.5}
+.v2-inbox textarea{width:100%;box-sizing:border-box;font:inherit;padding:11px;border:1px solid rgba(23,78,70,.4);border-radius:10px;background:#fff;color:#14201d;resize:vertical}
+.v2-inbox-row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.v2-inbox-row label{font-size:.9rem}
+.v2-inbox-list{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.v2-inbox-item{border:1px solid rgba(23,78,70,.22);border-radius:12px;padding:9px 11px;background:rgba(255,255,255,.8);font-size:.9rem;line-height:1.5;word-break:break-word}
+.v2-inbox-item .v2-inbox-meta{display:flex;gap:8px;align-items:center;font-size:.8rem;opacity:.75;margin-bottom:3px}
+.v2-inbox-badge{border-radius:999px;padding:1px 9px;font-weight:700;opacity:1}
+.v2-inbox-badge.pending{background:#f3d27a;color:#5c4300}
+.v2-inbox-badge.done{background:#bfe3cf;color:#14532d}
+.v2-inbox-badge.failed{background:#f3c2c2;color:#7a1f1f}
+.v2-inbox-note{opacity:.8}

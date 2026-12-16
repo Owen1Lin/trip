@@ -33,3 +33,18 @@
 - 地圖圖釘需要活動有 lat/lng；從貼文抓的活動若小M 沒補座標，只會出現在清單。
 - Google Takeout 的「已儲存地點」CSV 常常只有名稱與連結、沒有座標；網站會嘗試從連結解析座標，解析不到的地標會被略過。JSON（GeoJSON）與 KML 格式座標最完整。
 - Realtime 需要先執行上面的 SQL；若網路中斷，重新整理頁面會重新載入最新資料。
+
+## 貼給歐嗚收件匣（taiwan-v2-2 新增）
+
+- **新增頁置頂**與**匯入頁**都有「貼給歐嗚」收件匣：溫妮（或歐文）把 IG／Threads 連結或貼文文字貼進去，可附一張截圖（前端自動壓縮到寬 1200px 以內的 JPEG），送出後下方即時顯示最近項目與處理狀態（待處理／已整理／無法處理）。
+- 歐嗚定時檢查收件匣，整理成活動寫回行事曆／靈感池，並更新每筆狀態與說明。處理步驟見 `INBOX-PROCESSING.md`。
+
+### 部署前要再做的一件事（SQL）
+
+在 Supabase SQL Editor 執行 **`supabase/inbox.sql`** 一次。它會：
+
+1. 建立 `trip_inbox` 表（content、image_data、submitted_by、status pending/done/failed、result_note、時間戳）與成員 RLS。
+2. 建立歐嗚用的 token RPC：`muse_get_inbox`（讀 pending）、`muse_update_inbox`（更新狀態，沿用既有 `muse_token_ok()`）。
+3. 把 `trip_inbox` 加入 Realtime publication。
+
+沒執行這段 SQL 前，收件匣區塊會顯示載入失敗提示，其他功能不受影響。執行後把更新的檔案推上 GitHub 即可（快取版本號 `taiwan-v2-5`）。

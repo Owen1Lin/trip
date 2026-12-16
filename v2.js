@@ -76,7 +76,7 @@
       .sort((x, y) => String(x.start_time || '99').localeCompare(String(y.start_time || '99')));
     $('#v2-day-title').textContent = `${selectedDate} 的活動`;
     $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
-      : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給小M 或按「新增」。</p>';
+      : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給歐嗚 或按「新增」。</p>';
     const ideas = activities.filter(a => a.status === 'idea' && visible(a));
     $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(cardHtml).join('')
       : '<p class="v2-empty">靈感池是空的。上傳 Google 地標檔或匯入貼文，地點會先放在這裡。</p>';
@@ -175,6 +175,7 @@
       .channel('trip-v2-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_activities' }, scheduleReload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_memories' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_inbox' }, () => loadInbox())
       .subscribe();
   }
 
@@ -335,6 +336,103 @@
     }
   }
 
+  /* ---- 貼給歐嗚收件匣 (trip_inbox): 新增頁置頂 + 匯入頁共用 ---- */
+  let inboxItems = [];
+  let inboxError = '';
+  const INBOX_STATUS = { pending: '待處理', done: '已整理', failed: '無法處理' };
+  const WHO = { owen: '歐文', winnie: '溫妮' };
+
+  function inboxHtml() {
+    const list = inboxError
+      ? `<p class="v2-empty">收件匣載入失敗：${esc(inboxError)}。請確認已執行 supabase/inbox.sql。</p>`
+      : inboxItems.length ? inboxItems.map(item => `
+        <div class="v2-inbox-item">
+          <div class="v2-inbox-meta"><span class="v2-inbox-badge ${esc(item.status)}">${esc(INBOX_STATUS[item.status] || item.status)}</span>
+          <span>${esc(WHO[item.submitted_by] || item.submitted_by || '')}</span>
+          <span>${esc(String(item.created_at || '').slice(0, 16).replace('T', ' '))}</span></div>
+          <div>${esc(String(item.content || '').slice(0, 300))}</div>
+          ${item.result_note ? `<div class="v2-inbox-note">歐嗚：${esc(item.result_note)}</div>` : ''}
+        </div>`).join('')
+      : '<p class="v2-empty">還沒有貼過東西。看到想去的 IG／Threads 貼文，貼在這裡就好。</p>';
+    return `<h2>貼給歐嗚 🐩</h2>
+      <p>把 IG／Threads 連結或貼文文字貼進來，也可以附一張截圖。歐嗚會定時整理成活動，寫回行事曆或靈感池。</p>
+      <form data-v2-inbox-form>
+        <textarea data-v2-inbox-text rows="3" maxlength="5000" placeholder="貼上連結或圖文文字…"></textarea>
+        <div class="v2-inbox-row">
+          <label>截圖（選填）<input type="file" data-v2-inbox-image accept="image/*"></label>
+          <button class="primary-button" type="submit">送給歐嗚</button>
+        </div>
+        <p class="v2-status" data-v2-inbox-status role="status"></p>
+      </form>
+      <div class="v2-inbox-list">${list}</div>`;
+  }
+
+  function renderInbox() {
+    document.querySelectorAll('[data-v2-inbox]').forEach(box => {
+      const draft = box.querySelector('[data-v2-inbox-text]')?.value || '';
+      const file = box.querySelector('[data-v2-inbox-image]')?.files?.[0] || null;
+      box.innerHTML = inboxHtml();
+      if (draft) box.querySelector('[data-v2-inbox-text]').value = draft;
+      if (file) { const transfer = new DataTransfer(); transfer.items.add(file); box.querySelector('[data-v2-inbox-image]').files = transfer.files; }
+    });
+  }
+
+  async function loadInbox() {
+    if (!window.TripAuth?.request) return;
+    try {
+      const rows = await window.TripAuth.request(
+        '/rest/v1/trip_inbox?select=id,content,submitted_by,status,result_note,created_at,processed_at&order=created_at.desc&limit=20');
+      inboxItems = Array.isArray(rows) ? rows : [];
+      inboxError = '';
+    } catch (error) {
+      inboxError = error.message;
+    }
+    renderInbox();
+  }
+
+  function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1, 1200 / img.naturalWidth);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('圖片讀取失敗')); };
+      img.src = url;
+    });
+  }
+
+  async function submitInbox(form) {
+    const status = form.querySelector('[data-v2-inbox-status]');
+    const content = form.querySelector('[data-v2-inbox-text]').value.trim();
+    const file = form.querySelector('[data-v2-inbox-image]').files?.[0];
+    if (!content && !file) { status.textContent = '先貼連結／文字，或選一張截圖。'; return; }
+    const identity = window.TripAuth?.getCurrentIdentity?.();
+    status.textContent = '正在送出…';
+    try {
+      const imageData = file ? await compressImage(file) : null;
+      if (imageData && imageData.length > 1500000) throw new Error('截圖太大了，請裁小一點再送');
+      await window.TripAuth.request('/rest/v1/trip_inbox', {
+        method: 'POST', headers: { Prefer: 'return=minimal' },
+        body: {
+          content, image_data: imageData,
+          submitted_by: identity?.actor || identity?.email || 'unknown'
+        }
+      });
+      form.reset();
+      status.textContent = '送出了，歐嗚整理好會出現在行事曆。';
+      await loadInbox();
+    } catch (error) {
+      status.textContent = `送出失敗：${error.message}`;
+    }
+  }
+
   function bind() {
     $('#v2-cal-prev')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); renderCalendar(); });
     $('#v2-cal-next')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); renderCalendar(); });
@@ -362,6 +460,11 @@
     });
     $('#v2-import-confirm')?.addEventListener('click', confirmImport);
     $('#v2-add-form')?.addEventListener('submit', submitActivity);
+    document.addEventListener('submit', event => {
+      const form = event.target.closest('[data-v2-inbox-form]');
+      if (form) { event.preventDefault(); submitInbox(form); }
+    });
+    renderInbox();
   }
 
   bind();
@@ -370,6 +473,7 @@
       const box = $('#v2-day-list');
       if (box) box.innerHTML = `<p class="v2-empty">載入台灣活動失敗：${esc(error.message)}。請確認已執行 supabase/taiwan-activities.sql。</p>`;
     });
+    loadInbox();
     startRealtime();
   });
 })();
