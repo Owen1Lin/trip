@@ -6,7 +6,7 @@
   if (!app || !editor) return;
   const syncIndicator = document.querySelector('#sync-indicator');
   const syncStatus = document.querySelector('#sync-status');
-  const views = new Set(['itinerary', 'add', 'link-import', 'sync', 'memories']);
+  const views = new Set(['itinerary', 'add', 'sync', 'memories']);
   let currentView = 'itinerary';
   let editorOpener = null;
   let resumableDraft = false;

@@ -65,3 +65,8 @@
 .v2-long-badge.is-upcoming{background:#d7e5f5;color:#1d4e79}
 .v2-long-badge.is-urgent{background:#f6c453;color:#5c4300}
 .v2-long-badge.is-ended{background:#e3e3e3;color:#666}
+.v2-places-panel{border:1px solid rgba(23,78,70,.28);border-radius:16px;padding:16px;margin:0 0 18px;background:rgba(23,78,70,.045)}
+.v2-places-heading h2{margin:2px 0 8px;font-size:1.18rem}
+.v2-places-heading .eyebrow{margin:0;font-size:.72rem;letter-spacing:.14em;font-weight:800;opacity:.68}
+.v2-places-description{margin:0 0 12px;font-size:.92rem;line-height:1.6;opacity:.82}
+.v2-places-panel .secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer}

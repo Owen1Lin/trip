@@ -129,7 +129,7 @@
       : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給歐嗚 或按「新增」。</p>';
     const ideas = activities.filter(a => a.status === 'idea' && visible(a));
     $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(cardHtml).join('')
-      : '<p class="v2-empty">靈感池是空的。上傳 Google 地標檔或匯入貼文，地點會先放在這裡。</p>';
+      : '<p class="v2-empty">靈感池是空的。貼給歐嗚或上傳 Google 地標檔，地點會先放在這裡。</p>';
   }
 
   function ensureMap() {
@@ -392,7 +392,7 @@
     }
   }
 
-  /* ---- 貼給歐嗚收件匣 (trip_inbox): 新增頁置頂 + 匯入頁共用 ---- */
+  /* ---- 貼給歐嗚收件匣 (trip_inbox): 新增頁置頂 ---- */
   let inboxItems = [];
   let inboxError = '';
   const INBOX_STATUS = { pending: '待處理', done: '已整理', failed: '無法處理' };
