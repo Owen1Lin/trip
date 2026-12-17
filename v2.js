@@ -24,12 +24,35 @@
   let realtimeClient = null;
   let reloadTimer = null;
 
+  /* 長期間活動：event_date 是開始日、end_date 是結束日，一張卡涵蓋整個期間。 */
+  const endDateOf = a => a.end_date || a.event_date;
+  const isLong = a => Boolean(a.event_date && a.end_date && a.end_date > a.event_date);
+  const coversDate = (a, iso) => Boolean(a.event_date) && a.event_date <= iso && iso <= endDateOf(a);
+  const parseIso = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+  const shortDate = iso => { const [, m, d] = iso.split('-').map(Number); return `${m}/${d}`; };
+  const daysBetween = (fromIso, toIso) => Math.round((parseIso(toIso) - parseIso(fromIso)) / 86400000);
+  const periodLabel = a => `${shortDate(a.event_date)} – ${shortDate(endDateOf(a))}`;
+  function longBadge(a) {
+    const t = isoOf(today());
+    if (t < a.event_date) return { text: `${shortDate(a.event_date)} 開始`, cls: 'is-upcoming' };
+    if (t > endDateOf(a)) return { text: '已結束', cls: 'is-ended' };
+    const left = daysBetween(t, endDateOf(a));
+    if (left <= 3) return { text: left === 0 ? '今天結束' : `快結束・剩 ${left} 天`, cls: 'is-urgent' };
+    return { text: `進行中・剩 ${left} 天`, cls: 'is-ongoing' };
+  }
+
   const byDate = () => {
     const mapDates = new Map();
     for (const a of activities) {
       if (a.status !== 'scheduled' || !a.event_date) continue;
-      if (!mapDates.has(a.event_date)) mapDates.set(a.event_date, []);
-      mapDates.get(a.event_date).push(a);
+      // 長活動在期間內每一天都標記（上限 400 天，避免異常資料灌爆）
+      const start = parseIso(a.event_date);
+      const span = Math.min(daysBetween(a.event_date, endDateOf(a)), 400);
+      for (let i = 0; i <= span; i++) {
+        const iso = isoOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+        if (!mapDates.has(iso)) mapDates.set(iso, []);
+        mapDates.get(iso).push(a);
+      }
     }
     return mapDates;
   };
@@ -64,6 +87,15 @@
       ? `<a class="v2-src" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.source_platform || '來源')} 原貼文 ↗</a>` : '';
     const place = a.place && a.place !== a.title ? `<p>${esc(a.place)}</p>` : '';
     const summary = a.summary ? `<p>${esc(a.summary)}</p>` : '';
+    if (isLong(a)) {
+      const badge = longBadge(a);
+      const daily = a.start_time ? `<p>每日 ${esc(timeLabel(a))}</p>` : '';
+      return `<article class="v2-card v2-card-long" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
+        <div class="v2-card-top"><span class="v2-time">${esc(periodLabel(a))}</span>
+        <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
+        <p><span class="v2-long-badge ${badge.cls}">${esc(badge.text)}</span></p>
+        ${daily}${place}${summary}${src}</article>`;
+    }
     return `<article class="v2-card" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
       <div class="v2-card-top"><span class="v2-time">${esc(a.status === 'idea' ? '靈感' : timeLabel(a))}</span>
       <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
@@ -71,11 +103,29 @@
   }
 
   function renderLists() {
+    // 長活動固定在「進行中」專區只出現一次：進行中的依結束日排（快結束的在前），
+    // 還沒開始的接在後面依開始日排；已結束的自動消失。
+    const t = isoOf(today());
+    const longList = activities
+      .filter(a => a.status === 'scheduled' && isLong(a) && endDateOf(a) >= t && visible(a))
+      .sort((x, y) => {
+        const xOn = x.event_date <= t, yOn = y.event_date <= t;
+        if (xOn !== yOn) return xOn ? -1 : 1;
+        return xOn ? endDateOf(x).localeCompare(endDateOf(y))
+          : x.event_date.localeCompare(y.event_date);
+      });
+    const longBox = $('#v2-long-box');
+    if (longBox) {
+      longBox.hidden = !longList.length;
+      $('#v2-long-list').innerHTML = longList.map(cardHtml).join('');
+    }
     const dayList = activities
-      .filter(a => a.status === 'scheduled' && a.event_date === selectedDate && visible(a))
+      .filter(a => a.status === 'scheduled' && !isLong(a) && a.event_date === selectedDate && visible(a))
       .sort((x, y) => String(x.start_time || '99').localeCompare(String(y.start_time || '99')));
+    const longThatDay = activities.some(a => a.status === 'scheduled' && isLong(a) && coversDate(a, selectedDate) && visible(a));
     $('#v2-day-title').textContent = `${selectedDate} 的活動`;
     $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
+      : longThatDay ? '<p class="v2-empty">這天有上面的長期間活動。</p>'
       : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給歐嗚 或按「新增」。</p>';
     const ideas = activities.filter(a => a.status === 'idea' && visible(a));
     $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(cardHtml).join('')
@@ -101,11 +151,11 @@
     const points = [];
     for (const a of activities) {
       if (!visible(a) || a.lat == null || a.lng == null) continue;
-      if (a.status === 'scheduled' && a.event_date !== selectedDate) continue;
+      if (a.status === 'scheduled' && !coversDate(a, selectedDate)) continue;
       const color = CAT_COLORS[a.category] || CAT_COLORS['自訂'];
       const icon = L.divIcon({ className: '', html: `<div class="v2-pin" style="background:${color}"></div>`, iconSize: [26, 26], iconAnchor: [13, 24] });
       const marker = L.marker([a.lat, a.lng], { icon }).addTo(markerLayer);
-      marker.bindPopup(`<strong>${esc(a.title)}</strong><br>${esc(a.status === 'idea' ? '靈感池' : `${a.event_date} ${timeLabel(a)}`)}`);
+      marker.bindPopup(`<strong>${esc(a.title)}</strong><br>${esc(a.status === 'idea' ? '靈感池' : isLong(a) ? `${periodLabel(a)}・${longBadge(a).text}` : `${a.event_date} ${timeLabel(a)}`)}`);
       marker.on('click', () => highlightCard(a.id));
       markersById.set(a.id, marker);
       points.push([a.lat, a.lng]);
@@ -311,16 +361,22 @@
     const status = $('#v2-add-status');
     const value = id => document.getElementById(id).value.trim();
     const actor = window.TripAuth?.getCurrentIdentity?.()?.actor || 'member_muse';
+    const startDate = value('v2-add-date');
+    const endDate = value('v2-add-end-date');
+    if (endDate && !startDate) { status.textContent = '有填結束日期的話，也要填開始日期。'; return; }
+    if (endDate && endDate < startDate) { status.textContent = '結束日期不能早於開始日期。'; return; }
     const body = {
       title: value('v2-add-title'), place: value('v2-add-place'),
-      category: value('v2-add-category'), event_date: value('v2-add-date') || null,
+      category: value('v2-add-category'), event_date: startDate || null,
       start_time: value('v2-add-start') || null, end_time: value('v2-add-end') || null,
       summary: value('v2-add-summary'), notes: value('v2-add-notes'),
       source_platform: value('v2-add-platform'), source_url: value('v2-add-url'),
       lat: value('v2-add-lat') ? Number(value('v2-add-lat')) : null,
       lng: value('v2-add-lng') ? Number(value('v2-add-lng')) : null,
-      status: value('v2-add-date') ? 'scheduled' : 'idea', created_by: actor
+      status: startDate ? 'scheduled' : 'idea', created_by: actor
     };
+    // 只在有填時才送 end_date：long-activities.sql 還沒跑之前，一般新增不受影響
+    if (endDate && endDate > startDate) body.end_date = endDate;
     status.textContent = '正在儲存…';
     try {
       await window.TripAuth.request('/rest/v1/trip_activities', {
