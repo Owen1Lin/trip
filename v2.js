@@ -65,7 +65,7 @@
     const open = expandedIds.has(a.id);
     return `<article class="v2-card${extraCls}${open ? ' is-open' : ''}" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
       <button type="button" class="v2-card-head" data-v2-toggle-card="${esc(a.id)}" aria-expanded="${open}">
-        <span class="v2-card-title">${esc(a.title)}</span>
+        <span class="v2-card-title"><span class="v2-loc-tag">${esc(locPrefix(a))}</span>${esc(a.title)}</span>
         <span class="v2-long-badge ${badge.cls}">${esc(badge.text)}</span>
         <span class="v2-card-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
       </button>
@@ -135,6 +135,14 @@
     if (city === '全台' || city === '其他地區') return city;
     const district = districtOf(a);
     return `${city.replace(/[市縣]$/, '')}${district === '其他區域' ? '' : district}`;
+  };
+  const locPrefix = a => {
+    const city = cityOf(a);
+    if (city === '台北市' || city === '新北市') {
+      const d = districtOf(a);
+      if (d !== '其他區域') return d.replace(/(區|鄉|鎮|市)$/, '');
+    }
+    return city.replace(/[市縣]$/, '');
   };
   const regionVisible = a => (regionFilter === '全部地區' || cityOf(a) === regionFilter)
     && (districtFilter === '全部區域' || districtOf(a) === districtFilter);
