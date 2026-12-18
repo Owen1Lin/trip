@@ -1,5 +1,5 @@
 'use strict';
-/* v2: Taiwan activities (rolling calendar from today), Leaflet map,
+/* v2: Taiwan activities (one-week calendar, Monday to Sunday), Leaflet map,
    memories tab, Google Maps saved-places upload, Supabase Realtime. */
 (() => {
   const $ = s => document.querySelector(s);
@@ -11,11 +11,13 @@
   const pad = n => String(n).padStart(2, '0');
   const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const addDays = (d, days) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+  const mondayOf = d => addDays(d, -((d.getDay() + 6) % 7));
 
   let activities = [];
   let memories = [];
   let selectedDate = isoOf(today());
-  let cursor = new Date(today().getFullYear(), today().getMonth(), 1);
+  let cursor = mondayOf(today());
   let categoryFilter = '全部';
   let map = null;
   let markerLayer = null;
@@ -62,21 +64,19 @@
   function renderCalendar() {
     const head = $('#v2-cal-title');
     if (!head) return;
-    head.textContent = `${cursor.getFullYear()} 年 ${cursor.getMonth() + 1} 月`;
     const now = today();
-    const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    $('#v2-cal-prev').disabled = cursor <= firstOfThisMonth;
+    const weekStart = mondayOf(cursor);
+    const weekEnd = addDays(weekStart, 6);
+    head.textContent = `${weekStart.getMonth() + 1}/${weekStart.getDate()} – ${weekEnd.getMonth() + 1}/${weekEnd.getDate()}`;
+    $('#v2-cal-prev').disabled = weekStart <= mondayOf(now);
     const dates = byDate();
-    const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-    const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
     let html = '';
-    for (let i = 0; i < first.getDay(); i++) html += '<span class="v2-day is-blank"></span>';
-    for (let day = 1; day <= daysInMonth; day++) {
-      const d = new Date(cursor.getFullYear(), cursor.getMonth(), day);
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(weekStart, i);
       const iso = isoOf(d);
       const count = (dates.get(iso) || []).filter(visible).length;
       const cls = ['v2-day', iso === isoOf(now) ? 'is-today' : '', iso === selectedDate ? 'is-selected' : '', d < now ? 'is-past' : ''].join(' ');
-      html += `<button type="button" class="${cls}" data-v2-date="${iso}" aria-label="${iso}${count ? `，${count} 個活動` : ''}"><span>${day}</span><small>${'●'.repeat(Math.min(count, 4))}</small></button>`;
+      html += `<button type="button" class="${cls}" data-v2-date="${iso}" aria-label="${iso}${count ? `，${count} 個活動` : ''}"><span>${d.getDate()}</span><small>${'●'.repeat(Math.min(count, 4))}</small></button>`;
     }
     $('#v2-cal-grid').innerHTML = html;
   }
@@ -490,11 +490,11 @@
   }
 
   function bind() {
-    $('#v2-cal-prev')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); renderCalendar(); });
-    $('#v2-cal-next')?.addEventListener('click', () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); renderCalendar(); });
+    $('#v2-cal-prev')?.addEventListener('click', () => { cursor = addDays(mondayOf(cursor), -7); renderCalendar(); });
+    $('#v2-cal-next')?.addEventListener('click', () => { cursor = addDays(mondayOf(cursor), 7); renderCalendar(); });
     $('#v2-cal-today')?.addEventListener('click', () => {
       const now = today();
-      cursor = new Date(now.getFullYear(), now.getMonth(), 1);
+      cursor = mondayOf(now);
       selectedDate = isoOf(now);
       renderAll();
     });
