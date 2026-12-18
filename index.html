@@ -5,9 +5,9 @@
 <meta name="description" content="歐文＆溫妮專屬小空間，台灣活動行事曆與旅行回憶。"><title>歐文＆溫妮專屬小空間</title>
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-v2.png">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-v2.png">
-<link rel="stylesheet" href="styles.css?v=taiwan-v2-10"><link rel="stylesheet" href="v2.css?v=taiwan-v2-10"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script><script src="quick-entry.js?v=taiwan-v2-10" defer></script><script src="app.js?v=taiwan-v2-10" defer></script><script src="cloud-config.js?v=taiwan-v2-10" defer></script><script src="cloud.js?v=taiwan-v2-10" defer></script>
-<script src="mobile-ui.js?v=taiwan-v2-10" defer></script>
-<script src="v2.js?v=taiwan-v2-10" defer></script>
+<link rel="stylesheet" href="styles.css?v=taiwan-v2-11"><link rel="stylesheet" href="v2.css?v=taiwan-v2-11"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script><script src="quick-entry.js?v=taiwan-v2-11" defer></script><script src="app.js?v=taiwan-v2-11" defer></script><script src="cloud-config.js?v=taiwan-v2-11" defer></script><script src="cloud.js?v=taiwan-v2-11" defer></script>
+<script src="mobile-ui.js?v=taiwan-v2-11" defer></script>
+<script src="v2.js?v=taiwan-v2-11" defer></script>
 </head>
 <body>
 <section id="auth-restoring" class="auth-restoring" role="status" aria-live="polite" aria-label="正在恢復登入"><div class="restoring-shell"><div class="restoring-brand"><img src="assets/travel-brand-v2.png" width="44" height="44" alt=""><span>旅行手帳</span></div><p>正在開啟手帳…</p><div class="restoring-title" aria-hidden="true"></div><div class="restoring-dates" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="restoring-row" aria-hidden="true"></div><div class="restoring-row" aria-hidden="true"></div></div></section>
@@ -25,20 +25,22 @@
 <div id="v2-long-box" hidden><h2 class="v2-section-title">進行中／即將開始的長活動</h2><div class="v2-cards" id="v2-long-list"></div></div>
 <h2 class="v2-section-title" id="v2-day-title">今天的活動</h2>
 <div class="v2-cards" id="v2-day-list"><p class="v2-empty">載入中…</p></div>
-<h2 class="v2-section-title">靈感池（還沒排日期）</h2>
+<h2 class="v2-section-title">想去地點（還沒排日期）</h2>
+<div class="v2-filters" id="v2-place-filters" aria-label="地區篩選"></div>
 <div class="v2-cards" id="v2-idea-list"></div>
+<div id="v2-visited-box" hidden><button type="button" class="v2-visited-toggle" id="v2-visited-toggle" aria-expanded="false">已去過（0）</button><div class="v2-cards" id="v2-visited-list" hidden></div></div>
 </section>
 <section id="view-add" class="app-view" data-app-view="add" hidden aria-labelledby="v2-add-heading">
 <div class="v2-inbox" data-v2-inbox></div>
-<div class="v2-heading"><h1 id="v2-add-heading">新增活動</h1><p>貼給歐嗚、手動新增，或上傳 Google 地標檔；不填日期會先放進靈感池</p></div>
+<div class="v2-heading"><h1 id="v2-add-heading">新增活動</h1><p>貼給歐嗚、手動新增，或上傳 Google 地標檔；不填日期會先放進想去地點</p></div>
 <section class="v2-places-panel" aria-labelledby="v2-places-title">
 <div class="v2-places-heading"><div><p class="eyebrow">GOOGLE MAPS SAVED PLACES</p><h2 id="v2-places-title">上傳 Google 地標檔</h2></div></div>
-<p class="v2-places-description">支援 Google Takeout 匯出的 CSV／JSON／KML。網站會在本機解析，只篩台灣範圍內的地標，勾選後加入靈感池並顯示在地圖上。</p>
+<p class="v2-places-description">支援 Google Takeout 匯出的 CSV／JSON／KML。網站會在本機解析，只篩台灣範圍內的地標，勾選後加入想去地點並顯示在地圖上。</p>
 <label class="secondary-button" for="v2-places-file">選擇地標檔上傳</label>
 <input id="v2-places-file" class="sr-only" type="file" accept=".csv,.json,.geojson,.kml,text/csv,application/json">
 <p class="v2-status" id="v2-import-status" role="status"></p>
 <div class="v2-import-preview" id="v2-import-preview" hidden></div>
-<button class="primary-button" id="v2-import-confirm" type="button" hidden>加入勾選的地標到靈感池</button>
+<button class="primary-button" id="v2-import-confirm" type="button" hidden>加入勾選的地標到想去地點</button>
 </section>
 <form class="v2-form" id="v2-add-form">
 <label>活動名稱<input id="v2-add-title" required maxlength="150" placeholder="例如：大稻埕市集"></label>

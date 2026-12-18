@@ -19,6 +19,8 @@
   let selectedDate = isoOf(today());
   let cursor = mondayOf(today());
   let categoryFilter = '全部';
+  let placeCityFilter = '全部地區';
+  let showVisited = false;
   let map = null;
   let markerLayer = null;
   let markersById = new Map();
@@ -81,6 +83,34 @@
     $('#v2-cal-grid').innerHTML = html;
   }
 
+
+  const TAIWAN_CITIES = ['基隆市','台北市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','台中市','臺中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','台南市','臺南市','高雄市','屏東縣','宜蘭縣','花蓮縣','台東縣','臺東縣','澎湖縣','金門縣','連江縣'];
+  const cityOf = a => {
+    const text = `${a.place || ''} ${a.title || ''} ${a.notes || ''}`;
+    const city = TAIWAN_CITIES.find(c => text.includes(c));
+    return city ? city.replace('臺', '台') : '其他地區';
+  };
+  const areaOf = a => {
+    const text = `${a.place || ''} ${a.title || ''}`;
+    const city = cityOf(a);
+    const district = text.match(/(?:市|縣)([\u4e00-\u9fff]{1,3}(?:區|鄉|鎮|市))/)?.[1] || '';
+    return city === '其他地區' ? city : `${city.replace(/[市縣]$/, '')}${district}`;
+  };
+  const distanceKm = (a, b) => {
+    if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return Infinity;
+    const rad = d => d * Math.PI / 180;
+    const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  };
+  const nearbyOf = a => activities
+    .filter(b => b.id !== a.id && b.status !== 'visited' && distanceKm(a, b) <= 2)
+    .sort((x, y) => distanceKm(a, x) - distanceKm(a, y))[0];
+  const navUrl = a => {
+    const query = a.lat != null && a.lng != null ? `${a.lat},${a.lng}` : (a.place || a.title);
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`;
+  };
+
   function cardHtml(a) {
     const sourceUrl = safeSourceUrl(a.source_url);
     const src = sourceUrl
@@ -97,9 +127,35 @@
         ${daily}${place}${summary}${src}</article>`;
     }
     return `<article class="v2-card" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
-      <div class="v2-card-top"><span class="v2-time">${esc(a.status === 'idea' ? '靈感' : timeLabel(a))}</span>
+      <div class="v2-card-top"><span class="v2-time">${esc(a.status === 'idea' ? '想去' : a.status === 'visited' ? '已去過' : timeLabel(a))}</span>
       <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
       ${place}${summary}${src}</article>`;
+  }
+
+
+  function placeCardHtml(a) {
+    const sourceUrl = safeSourceUrl(a.source_url);
+    const src = sourceUrl
+      ? `<a class="v2-src" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.source_platform || '來源')} 原貼文 ↗</a>` : '';
+    const nearby = a.status === 'idea' ? nearbyOf(a) : null;
+    const actions = a.status === 'visited'
+      ? `<button type="button" class="v2-place-btn" data-v2-restore-place="${esc(a.id)}">移回想去地點</button>`
+      : `<a class="v2-place-btn" href="${esc(navUrl(a))}" target="_blank" rel="noopener noreferrer">導航</a>
+         <button type="button" class="v2-place-btn" data-v2-schedule-place="${esc(a.id)}">排入日期</button>
+         <button type="button" class="v2-place-btn" data-v2-visited-place="${esc(a.id)}">已去過</button>`;
+    return `<article class="v2-card v2-place-card${a.status === 'visited' ? ' is-visited' : ''}" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
+      <div class="v2-card-top"><span class="v2-time">${esc(areaOf(a))}</span>
+      <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
+      ${a.place && a.place !== a.title ? `<p class="v2-place-address">${esc(a.place)}</p>` : ''}
+      ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+      ${a.notes ? `<p class="v2-place-notes">${esc(a.notes)}</p>` : ''}
+      ${nearby ? `<p class="v2-nearby">附近可順遊：${esc(nearby.title)}（約 ${distanceKm(a, nearby).toFixed(1)} 公里）</p>` : ''}
+      <div class="v2-place-actions">${actions}</div>
+      <div class="v2-schedule-row" data-v2-schedule-row="${esc(a.id)}" hidden>
+        <input type="date" data-v2-schedule-date="${esc(a.id)}" value="${esc(selectedDate)}" aria-label="選擇日期">
+        <button type="button" class="v2-place-btn is-primary" data-v2-confirm-schedule="${esc(a.id)}">確認排入</button>
+      </div>
+      ${src}</article>`;
   }
 
   function renderLists() {
@@ -127,9 +183,21 @@
     $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
       : longThatDay ? '<p class="v2-empty">這天有上面的長期間活動。</p>'
       : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給歐嗚 或按「新增」。</p>';
-    const ideas = activities.filter(a => a.status === 'idea' && visible(a));
-    $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(cardHtml).join('')
-      : '<p class="v2-empty">靈感池是空的。貼給歐嗚或上傳 Google 地標檔，地點會先放在這裡。</p>';
+    const placeVisible = a => visible(a) && (placeCityFilter === '全部地區' || cityOf(a) === placeCityFilter);
+    const ideas = activities.filter(a => a.status === 'idea' && placeVisible(a));
+    $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(placeCardHtml).join('')
+      : '<p class="v2-empty">想去地點是空的。貼給歐嗚或上傳 Google 地標檔，地點會先放在這裡。</p>';
+    const visited = activities.filter(a => a.status === 'visited' && placeVisible(a));
+    const visitedBox = $('#v2-visited-box');
+    if (visitedBox) {
+      visitedBox.hidden = !visited.length;
+      const toggle = $('#v2-visited-toggle');
+      toggle.textContent = `已去過（${visited.length}）${showVisited ? ' ▾' : ' ▸'}`;
+      toggle.setAttribute('aria-expanded', String(showVisited));
+      const visitedList = $('#v2-visited-list');
+      visitedList.hidden = !showVisited;
+      visitedList.innerHTML = visited.map(placeCardHtml).join('');
+    }
   }
 
   function ensureMap() {
@@ -150,12 +218,12 @@
     markersById = new Map();
     const points = [];
     for (const a of activities) {
-      if (!visible(a) || a.lat == null || a.lng == null) continue;
+      if (!visible(a) || a.status === 'visited' || a.lat == null || a.lng == null) continue;
       if (a.status === 'scheduled' && !coversDate(a, selectedDate)) continue;
       const color = CAT_COLORS[a.category] || CAT_COLORS['自訂'];
       const icon = L.divIcon({ className: '', html: `<div class="v2-pin" style="background:${color}"></div>`, iconSize: [26, 26], iconAnchor: [13, 24] });
       const marker = L.marker([a.lat, a.lng], { icon }).addTo(markerLayer);
-      marker.bindPopup(`<strong>${esc(a.title)}</strong><br>${esc(a.status === 'idea' ? '靈感池' : isLong(a) ? `${periodLabel(a)}・${longBadge(a).text}` : `${a.event_date} ${timeLabel(a)}`)}`);
+      marker.bindPopup(`<strong>${esc(a.title)}</strong><br>${esc(a.status === 'idea' ? '想去地點' : isLong(a) ? `${periodLabel(a)}・${longBadge(a).text}` : `${a.event_date} ${timeLabel(a)}`)}`);
       marker.on('click', () => highlightCard(a.id));
       markersById.set(a.id, marker);
       points.push([a.lat, a.lng]);
@@ -175,6 +243,13 @@
   function renderFilters() {
     $('#v2-filters').innerHTML = ['全部', ...CATEGORIES].map(c =>
       `<button type="button" class="v2-chip${c === categoryFilter ? ' is-on' : ''}" data-v2-cat="${c}">${c}</button>`).join('');
+    const cities = [...new Set(activities.filter(a => a.status === 'idea' || a.status === 'visited').map(cityOf))];
+    if (placeCityFilter !== '全部地區' && !cities.includes(placeCityFilter)) placeCityFilter = '全部地區';
+    const placeFilters = $('#v2-place-filters');
+    if (placeFilters) {
+      placeFilters.innerHTML = ['全部地區', ...cities].map(c =>
+        `<button type="button" class="v2-chip${c === placeCityFilter ? ' is-on' : ''}" data-v2-city="${esc(c)}">${esc(c)}</button>`).join('');
+    }
   }
 
   function renderAll() { renderCalendar(); renderFilters(); renderLists(); renderPins(); }
@@ -195,6 +270,14 @@
         ${photos ? `<div class="v2-memory-photos">${photos}</div>` : ''}
       </article>`;
     }).join('');
+  }
+
+
+  async function updatePlace(id, body) {
+    await window.TripAuth.request(`/rest/v1/trip_activities?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body
+    });
+    await loadData();
   }
 
   async function loadData() {
@@ -317,7 +400,7 @@
       }).filter(r => r.title.trim());
       importRows = rows.filter(inTaiwan);
       const skipped = rows.length - importRows.length;
-      status.textContent = `讀到 ${rows.length} 個地標，台灣範圍內 ${importRows.length} 個${skipped ? `（略過 ${skipped} 個，含無座標或不在台灣）` : ''}。勾選要加入靈感池的：`;
+      status.textContent = `讀到 ${rows.length} 個地標，台灣範圍內 ${importRows.length} 個${skipped ? `（略過 ${skipped} 個，含無座標或不在台灣）` : ''}。勾選要加入想去地點的：`;
       preview.hidden = !importRows.length;
       preview.innerHTML = importRows.map((r, i) =>
         `<label><input type="checkbox" data-v2-import="${i}" checked><span><strong>${esc(r.title)}</strong><br>${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}${r.notes ? ` · ${esc(r.notes.slice(0, 60))}` : ''}</span></label>`).join('');
@@ -345,7 +428,7 @@
           lat: r.lat, lng: r.lng, status: 'idea', created_by: actor
         }))
       });
-      status.textContent = `已加入 ${selected.length} 個地標到靈感池，地圖上看得到。`;
+      status.textContent = `已加入 ${selected.length} 個地標到想去地點，地圖上看得到。`;
       importRows = [];
       $('#v2-import-preview').hidden = true;
       $('#v2-import-confirm').hidden = true;
@@ -411,7 +494,7 @@
         </div>`).join('')
       : '<p class="v2-empty">還沒有貼過東西。看到想去的 IG／Threads 貼文，貼在這裡就好。</p>';
     return `<h2>貼給歐嗚 🐩</h2>
-      <p>把 IG／Threads 連結或貼文文字貼進來，也可以附一張截圖。歐嗚會定時整理成活動，寫回行事曆或靈感池。</p>
+      <p>把 IG／Threads 連結或貼文文字貼進來，也可以附一張截圖。歐嗚會定時整理成活動，寫回行事曆、長活動或想去地點。</p>
       <form data-v2-inbox-form>
         <textarea data-v2-inbox-text rows="3" maxlength="5000" placeholder="貼上連結或圖文文字…"></textarea>
         <div class="v2-inbox-row">
@@ -498,13 +581,49 @@
       selectedDate = isoOf(now);
       renderAll();
     });
-    document.addEventListener('click', event => {
+    $('#v2-visited-toggle')?.addEventListener('click', () => { showVisited = !showVisited; renderLists(); });
+    document.addEventListener('click', async event => {
       const day = event.target.closest('[data-v2-date]');
       if (day) { selectedDate = day.dataset.v2Date; renderAll(); return; }
       const chip = event.target.closest('[data-v2-cat]');
       if (chip) { categoryFilter = chip.dataset.v2Cat; renderAll(); return; }
+      const cityChip = event.target.closest('[data-v2-city]');
+      if (cityChip) { placeCityFilter = cityChip.dataset.v2City; renderAll(); return; }
+      const scheduleBtn = event.target.closest('[data-v2-schedule-place]');
+      if (scheduleBtn) {
+        const row = document.querySelector(`[data-v2-schedule-row="${scheduleBtn.dataset.v2SchedulePlace}"]`);
+        if (row) row.hidden = !row.hidden;
+        return;
+      }
+      const confirmBtn = event.target.closest('[data-v2-confirm-schedule]');
+      if (confirmBtn) {
+        const id = confirmBtn.dataset.v2ConfirmSchedule;
+        const date = document.querySelector(`[data-v2-schedule-date="${id}"]`)?.value;
+        if (!date) return;
+        confirmBtn.disabled = true;
+        try {
+          selectedDate = date;
+          cursor = mondayOf(parseIso(date));
+          await updatePlace(id, { status: 'scheduled', event_date: date });
+        } catch (error) { confirmBtn.disabled = false; alert(`排入失敗：${error.message}`); }
+        return;
+      }
+      const visitedBtn = event.target.closest('[data-v2-visited-place]');
+      if (visitedBtn) {
+        visitedBtn.disabled = true;
+        try { await updatePlace(visitedBtn.dataset.v2VisitedPlace, { status: 'visited' }); }
+        catch (error) { visitedBtn.disabled = false; alert(`更新失敗：${error.message}`); }
+        return;
+      }
+      const restoreBtn = event.target.closest('[data-v2-restore-place]');
+      if (restoreBtn) {
+        restoreBtn.disabled = true;
+        try { await updatePlace(restoreBtn.dataset.v2RestorePlace, { status: 'idea' }); }
+        catch (error) { restoreBtn.disabled = false; alert(`更新失敗：${error.message}`); }
+        return;
+      }
       const card = event.target.closest('[data-v2-card]');
-      if (card && !event.target.closest('a')) {
+      if (card && !event.target.closest('a,button,input')) {
         const marker = markersById.get(card.dataset.v2Card);
         if (marker && map) { map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14)); marker.openPopup(); }
         highlightCard(card.dataset.v2Card);

@@ -70,3 +70,15 @@
 .v2-places-heading .eyebrow{margin:0;font-size:.72rem;letter-spacing:.14em;font-weight:800;opacity:.68}
 .v2-places-description{margin:0 0 12px;font-size:.92rem;line-height:1.6;opacity:.82}
 .v2-places-panel .secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer}
+
+.v2-place-card .v2-place-address{font-weight:600;opacity:.9}
+.v2-place-notes{white-space:pre-wrap}
+.v2-nearby{color:#174e46;font-weight:600}
+.v2-place-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.v2-place-btn{min-height:40px;border:1px solid rgba(23,78,70,.4);background:transparent;color:#174e46;border-radius:999px;padding:7px 14px;font-size:.9rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.v2-place-btn.is-primary{background:#174e46;color:#fff}
+.v2-place-btn:disabled{opacity:.45}
+.v2-schedule-row{display:flex;gap:8px;align-items:center;margin-top:10px}
+.v2-schedule-row input{font:inherit;padding:9px;border:1px solid rgba(23,78,70,.35);border-radius:10px;background:#fff;color:#14201d}
+.v2-visited-toggle{width:100%;min-height:44px;margin:14px 0 8px;border:1px solid rgba(23,78,70,.3);background:transparent;color:inherit;border-radius:12px;font-size:.98rem;cursor:pointer;text-align:left;padding:10px 14px}
+.v2-place-card.is-visited{opacity:.68}
