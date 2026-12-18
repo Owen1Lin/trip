@@ -1,4 +1,4 @@
-# 目前版本（taiwan-v2-13，2026-12-18）
+# 目前版本（taiwan-v2-14，2026-12-18）
 
 唯一一版，取代先前所有 zip（精簡版、長活動包、合併包都不要再部署）。
 保留：行事曆、地圖＋篩選、活動卡＋想去地點、收件匣、手動新增、Google 地標上傳、舊九州編輯器、共同手帳、備份匯出/匯入、回憶區、Email OTP、Realtime 與長期間活動。
@@ -62,4 +62,4 @@
 2. 建立歐嗚用的 token RPC：`muse_get_inbox`（讀 pending）、`muse_update_inbox`（更新狀態，沿用既有 `muse_token_ok()`）。
 3. 把 `trip_inbox` 加入 Realtime publication。
 
-沒執行這段 SQL 前，收件匣區塊會顯示載入失敗提示，其他功能不受影響。執行後把更新的檔案推上 GitHub 即可（快取版本號 `taiwan-v2-13`）。
+沒執行這段 SQL 前，收件匣區塊會顯示載入失敗提示，其他功能不受影響。執行後把更新的檔案推上 GitHub 即可（快取版本號 `taiwan-v2-14`）。

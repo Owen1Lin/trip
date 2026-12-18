@@ -88,3 +88,5 @@
 .v2-card-head .v2-long-badge{white-space:nowrap}
 .v2-card-chevron{opacity:.55;font-size:1rem}
 .v2-card-detail{border-top:1px solid rgba(23,78,70,.14);margin-top:8px;padding-top:4px}
+.v2-district-filters{padding-left:10px;border-left:3px solid rgba(23,78,70,.25);margin-left:2px}
+.v2-chip-sub{min-height:34px;font-size:.85rem;padding:4px 11px}

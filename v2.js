@@ -19,7 +19,8 @@
   let selectedDate = isoOf(today());
   let cursor = mondayOf(today());
   let categoryFilter = '全部';
-  let placeCityFilter = '全部地區';
+  let regionFilter = '全部地區';
+  let districtFilter = '全部區域';
   let showVisited = false;
   const expandedIds = new Set();
   let map = null;
@@ -86,7 +87,7 @@
     }
     return mapDates;
   };
-  const visible = a => categoryFilter === '全部' || a.category === categoryFilter;
+  const visible = a => (categoryFilter === '全部' || a.category === categoryFilter) && regionVisible(a);
   const timeLabel = a => a.start_time ? a.start_time.slice(0, 5) + (a.end_time ? `–${a.end_time.slice(0, 5)}` : '') : '時間待定';
 
   function renderCalendar() {
@@ -110,18 +111,33 @@
   }
 
 
-  const TAIWAN_CITIES = ['基隆市','台北市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','台中市','臺中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','台南市','臺南市','高雄市','屏東縣','宜蘭縣','花蓮縣','台東縣','臺東縣','澎湖縣','金門縣','連江縣'];
+  const REGION_ORDER = ['台北市','新北市','基隆市','桃園市','新竹市','新竹縣','苗栗縣','台中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','台南市','高雄市','屏東縣','宜蘭縣','花蓮縣','台東縣','澎湖縣','金門縣','連江縣','全台','其他地區'];
+  const TAIPEI_DISTRICTS = ['中正區','大同區','中山區','松山區','大安區','萬華區','信義區','士林區','北投區','內湖區','南港區','文山區'];
+  const NEWTAIPEI_DISTRICTS = ['板橋區','三重區','中和區','永和區','新莊區','新店區','樹林區','鶯歌區','三峽區','淡水區','汐止區','瑞芳區','土城區','蘆洲區','五股區','泰山區','林口區','深坑區','石碇區','坪林區','三芝區','石門區','八里區','平溪區','雙溪區','貢寮區','金山區','萬里區','烏來區'];
   const cityOf = a => {
-    const text = `${a.place || ''} ${a.title || ''} ${a.notes || ''}`;
-    const city = TAIWAN_CITIES.find(c => text.includes(c));
-    return city ? city.replace('臺', '台') : '其他地區';
+    const text = `${a.place || ''} ${a.title || ''}`;
+    if (text.includes('全台')) return '全台';
+    const city = REGION_ORDER.find(c => c.length > 2 && (text.includes(c) || text.includes(c.replace('台', '臺'))));
+    if (city) return city;
+    if (text.includes('台北') || text.includes('臺北')) return '台北市';
+    if (TAIPEI_DISTRICTS.some(d => text.includes(d))) return '台北市';
+    if (NEWTAIPEI_DISTRICTS.some(d => text.includes(d))) return '新北市';
+    return '其他地區';
+  };
+  const districtOf = a => {
+    const text = `${a.place || ''} ${a.title || ''}`;
+    const known = [...TAIPEI_DISTRICTS, ...NEWTAIPEI_DISTRICTS].find(d => text.includes(d));
+    if (known) return known;
+    return text.match(/(?:市|縣)([\u4e00-\u9fff]{1,3}(?:區|鄉|鎮|市))/)?.[1] || '其他區域';
   };
   const areaOf = a => {
-    const text = `${a.place || ''} ${a.title || ''}`;
     const city = cityOf(a);
-    const district = text.match(/(?:市|縣)([\u4e00-\u9fff]{1,3}(?:區|鄉|鎮|市))/)?.[1] || '';
-    return city === '其他地區' ? city : `${city.replace(/[市縣]$/, '')}${district}`;
+    if (city === '全台' || city === '其他地區') return city;
+    const district = districtOf(a);
+    return `${city.replace(/[市縣]$/, '')}${district === '其他區域' ? '' : district}`;
   };
+  const regionVisible = a => (regionFilter === '全部地區' || cityOf(a) === regionFilter)
+    && (districtFilter === '全部區域' || districtOf(a) === districtFilter);
   const distanceKm = (a, b) => {
     if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return Infinity;
     const rad = d => d * Math.PI / 180;
@@ -202,11 +218,12 @@
     $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
       : longThatDay ? '<p class="v2-empty">這天有上面的長期間活動。</p>'
       : '<p class="v2-empty">這天還沒有活動。從 Threads／IG 看到想去的，丟給歐嗚 或按「新增」。</p>';
-    const placeVisible = a => visible(a) && (placeCityFilter === '全部地區' || cityOf(a) === placeCityFilter);
-    const ideas = activities.filter(a => a.status === 'idea' && placeVisible(a));
+    const placeVisible = a => visible(a);
+    const byRegion = (x, y) => REGION_ORDER.indexOf(cityOf(x)) - REGION_ORDER.indexOf(cityOf(y)) || districtOf(x).localeCompare(districtOf(y), 'zh-Hant');
+    const ideas = activities.filter(a => a.status === 'idea' && placeVisible(a)).sort(byRegion);
     $('#v2-idea-list').innerHTML = ideas.length ? ideas.map(placeCardHtml).join('')
       : '<p class="v2-empty">想去地點是空的。貼給歐嗚或上傳 Google 地標檔，地點會先放在這裡。</p>';
-    const visited = activities.filter(a => a.status === 'visited' && placeVisible(a));
+    const visited = activities.filter(a => a.status === 'visited' && placeVisible(a)).sort(byRegion);
     const visitedBox = $('#v2-visited-box');
     if (visitedBox) {
       visitedBox.hidden = !visited.length;
@@ -261,15 +278,30 @@
   }
 
   function renderFilters() {
+    const regions = REGION_ORDER.filter(c => activities.some(a => cityOf(a) === c));
+    if (regionFilter !== '全部地區' && !regions.includes(regionFilter)) { regionFilter = '全部地區'; districtFilter = '全部區域'; }
+    const short = c => c.replace(/[市縣]$/, '');
+    $('#v2-region-filters').innerHTML = ['全部地區', ...regions].map(c => {
+      const n = c === '全部地區' ? activities.length : activities.filter(a => cityOf(a) === c).length;
+      return `<button type="button" class="v2-chip${c === regionFilter ? ' is-on' : ''}" data-v2-region="${esc(c)}">${esc(c === '全部地區' ? c : short(c))} ${n}</button>`;
+    }).join('');
+    const districtBox = $('#v2-district-filters');
+    if (regionFilter === '全部地區' || regionFilter === '全台') {
+      districtFilter = '全部區域';
+      districtBox.hidden = true; districtBox.innerHTML = '';
+    } else {
+      const districts = [...new Set(activities.filter(a => cityOf(a) === regionFilter).map(districtOf))]
+        .sort((x, y) => x.localeCompare(y, 'zh-Hant'));
+      if (districtFilter !== '全部區域' && !districts.includes(districtFilter)) districtFilter = '全部區域';
+      districtBox.hidden = false;
+      districtBox.innerHTML = ['全部區域', ...districts].map(d => {
+        const n = d === '全部區域' ? activities.filter(a => cityOf(a) === regionFilter).length
+          : activities.filter(a => cityOf(a) === regionFilter && districtOf(a) === d).length;
+        return `<button type="button" class="v2-chip v2-chip-sub${d === districtFilter ? ' is-on' : ''}" data-v2-district="${esc(d)}">${esc(d)} ${n}</button>`;
+      }).join('');
+    }
     $('#v2-filters').innerHTML = ['全部', ...CATEGORIES].map(c =>
       `<button type="button" class="v2-chip${c === categoryFilter ? ' is-on' : ''}" data-v2-cat="${c}">${c}</button>`).join('');
-    const cities = [...new Set(activities.filter(a => a.status === 'idea' || a.status === 'visited').map(cityOf))];
-    if (placeCityFilter !== '全部地區' && !cities.includes(placeCityFilter)) placeCityFilter = '全部地區';
-    const placeFilters = $('#v2-place-filters');
-    if (placeFilters) {
-      placeFilters.innerHTML = ['全部地區', ...cities].map(c =>
-        `<button type="button" class="v2-chip${c === placeCityFilter ? ' is-on' : ''}" data-v2-city="${esc(c)}">${esc(c)}</button>`).join('');
-    }
   }
 
   function renderAll() { renderCalendar(); renderFilters(); renderLists(); renderPins(); }
@@ -607,8 +639,10 @@
       if (day) { selectedDate = day.dataset.v2Date; renderAll(); return; }
       const chip = event.target.closest('[data-v2-cat]');
       if (chip) { categoryFilter = chip.dataset.v2Cat; renderAll(); return; }
-      const cityChip = event.target.closest('[data-v2-city]');
-      if (cityChip) { placeCityFilter = cityChip.dataset.v2City; renderAll(); return; }
+      const regionChip = event.target.closest('[data-v2-region]');
+      if (regionChip) { regionFilter = regionChip.dataset.v2Region; districtFilter = '全部區域'; renderAll(); return; }
+      const districtChip = event.target.closest('[data-v2-district]');
+      if (districtChip) { districtFilter = districtChip.dataset.v2District; renderAll(); return; }
       const toggleBtn = event.target.closest('[data-v2-toggle-card]');
       if (toggleBtn) {
         const id = toggleBtn.dataset.v2ToggleCard;
