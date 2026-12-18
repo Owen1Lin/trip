@@ -21,6 +21,7 @@
   let categoryFilter = '全部';
   let placeCityFilter = '全部地區';
   let showVisited = false;
+  const expandedIds = new Set();
   let map = null;
   let markerLayer = null;
   let markersById = new Map();
@@ -43,6 +44,31 @@
     const left = daysBetween(t, endDateOf(a));
     if (left <= 3) return { text: left === 0 ? '今天結束' : `快結束・剩 ${left} 天`, cls: 'is-urgent' };
     return { text: `進行中・剩 ${left} 天`, cls: 'is-ongoing' };
+  }
+
+  /* 收合卡片標頭只顯示標題與剩餘時間，點開才看完整內容。 */
+  function remainBadge(a) {
+    if (a.status === 'idea') return { text: '想去地點', cls: 'is-upcoming' };
+    if (a.status === 'visited') return { text: '已去過', cls: 'is-ended' };
+    if (!a.event_date) return { text: '未排日期', cls: 'is-upcoming' };
+    if (isLong(a)) return longBadge(a);
+    const left = daysBetween(isoOf(today()), a.event_date);
+    if (left < 0) return { text: '已結束', cls: 'is-ended' };
+    if (left === 0) return { text: '今天', cls: 'is-urgent' };
+    if (left === 1) return { text: '明天', cls: 'is-urgent' };
+    if (left <= 3) return { text: `剩 ${left} 天`, cls: 'is-urgent' };
+    return { text: `${shortDate(a.event_date)}・剩 ${left} 天`, cls: 'is-upcoming' };
+  }
+  function cardShell(a, detailHtml, extraCls = '') {
+    const badge = remainBadge(a);
+    const open = expandedIds.has(a.id);
+    return `<article class="v2-card${extraCls}${open ? ' is-open' : ''}" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
+      <button type="button" class="v2-card-head" data-v2-toggle-card="${esc(a.id)}" aria-expanded="${open}">
+        <span class="v2-card-title">${esc(a.title)}</span>
+        <span class="v2-long-badge ${badge.cls}">${esc(badge.text)}</span>
+        <span class="v2-card-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
+      </button>
+      ${open ? `<div class="v2-card-detail">${detailHtml}</div>` : ''}</article>`;
   }
 
   const byDate = () => {
@@ -115,23 +141,17 @@
     const sourceUrl = safeSourceUrl(a.source_url);
     const src = sourceUrl
       ? `<a class="v2-src" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.source_platform || '來源')} 原貼文 ↗</a>` : '';
-    const place = a.place && a.place !== a.title ? `<p>${esc(a.place)}</p>` : '';
-    const summary = a.summary ? `<p>${esc(a.summary)}</p>` : '';
-    if (isLong(a)) {
-      const badge = longBadge(a);
-      const daily = a.start_time ? `<p>每日 ${esc(timeLabel(a))}</p>` : '';
-      return `<article class="v2-card v2-card-long" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
-        <div class="v2-card-top"><span class="v2-time">${esc(periodLabel(a))}</span>
-        <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
-        <p><span class="v2-long-badge ${badge.cls}">${esc(badge.text)}</span></p>
-        ${daily}${place}${summary}${src}</article>`;
-    }
-    return `<article class="v2-card" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
-      <div class="v2-card-top"><span class="v2-time">${esc(a.status === 'idea' ? '想去' : a.status === 'visited' ? '已去過' : timeLabel(a))}</span>
-      <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
-      ${place}${summary}${src}</article>`;
+    const when = isLong(a)
+      ? `<p>${esc(periodLabel(a))}${a.start_time ? `・每日 ${esc(timeLabel(a))}` : ''}</p>`
+      : `<p>${esc(a.event_date || '')}${a.start_time ? `・${esc(timeLabel(a))}` : ''}</p>`;
+    const detail = `<p><span class="v2-cat">${esc(a.category || '自訂')}</span></p>
+      ${when}
+      ${a.place && a.place !== a.title ? `<p>${esc(a.place)}</p>` : ''}
+      ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+      ${a.notes ? `<p class="v2-place-notes">${esc(a.notes)}</p>` : ''}
+      ${src}`;
+    return cardShell(a, detail, isLong(a) ? ' v2-card-long' : '');
   }
-
 
   function placeCardHtml(a) {
     const sourceUrl = safeSourceUrl(a.source_url);
@@ -143,9 +163,7 @@
       : `<a class="v2-place-btn" href="${esc(navUrl(a))}" target="_blank" rel="noopener noreferrer">導航</a>
          <button type="button" class="v2-place-btn" data-v2-schedule-place="${esc(a.id)}">排入日期</button>
          <button type="button" class="v2-place-btn" data-v2-visited-place="${esc(a.id)}">已去過</button>`;
-    return `<article class="v2-card v2-place-card${a.status === 'visited' ? ' is-visited' : ''}" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
-      <div class="v2-card-top"><span class="v2-time">${esc(areaOf(a))}</span>
-      <h3>${esc(a.title)}</h3><span class="v2-cat">${esc(a.category || '自訂')}</span></div>
+    const detail = `<p><span class="v2-time">${esc(areaOf(a))}</span> <span class="v2-cat">${esc(a.category || '自訂')}</span></p>
       ${a.place && a.place !== a.title ? `<p class="v2-place-address">${esc(a.place)}</p>` : ''}
       ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
       ${a.notes ? `<p class="v2-place-notes">${esc(a.notes)}</p>` : ''}
@@ -155,7 +173,8 @@
         <input type="date" data-v2-schedule-date="${esc(a.id)}" value="${esc(selectedDate)}" aria-label="選擇日期">
         <button type="button" class="v2-place-btn is-primary" data-v2-confirm-schedule="${esc(a.id)}">確認排入</button>
       </div>
-      ${src}</article>`;
+      ${src}`;
+    return cardShell(a, detail, ` v2-place-card${a.status === 'visited' ? ' is-visited' : ''}`);
   }
 
   function renderLists() {
@@ -233,6 +252,7 @@
   }
 
   function highlightCard(id) {
+    if (!expandedIds.has(id)) { expandedIds.add(id); renderLists(); }
     const card = document.getElementById(`v2-card-${id}`);
     if (!card) return;
     document.querySelectorAll('.v2-card.is-highlight').forEach(c => c.classList.remove('is-highlight'));
@@ -589,6 +609,13 @@
       if (chip) { categoryFilter = chip.dataset.v2Cat; renderAll(); return; }
       const cityChip = event.target.closest('[data-v2-city]');
       if (cityChip) { placeCityFilter = cityChip.dataset.v2City; renderAll(); return; }
+      const toggleBtn = event.target.closest('[data-v2-toggle-card]');
+      if (toggleBtn) {
+        const id = toggleBtn.dataset.v2ToggleCard;
+        if (expandedIds.has(id)) expandedIds.delete(id); else expandedIds.add(id);
+        renderLists();
+        return;
+      }
       const scheduleBtn = event.target.closest('[data-v2-schedule-place]');
       if (scheduleBtn) {
         const row = document.querySelector(`[data-v2-schedule-row="${scheduleBtn.dataset.v2SchedulePlace}"]`);
