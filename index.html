@@ -5,9 +5,9 @@
 <meta name="description" content="歐文＆溫妮專屬小空間，台灣活動行事曆與旅行回憶。"><title>歐文＆溫妮專屬小空間</title>
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-v2.png">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-v2.png">
-<link rel="stylesheet" href="styles.css?v=taiwan-v2-15"><link rel="stylesheet" href="v2.css?v=taiwan-v2-15"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script><script src="quick-entry.js?v=taiwan-v2-15" defer></script><script src="app.js?v=taiwan-v2-15" defer></script><script src="cloud-config.js?v=taiwan-v2-15" defer></script><script src="cloud.js?v=taiwan-v2-15" defer></script>
-<script src="mobile-ui.js?v=taiwan-v2-15" defer></script>
-<script src="v2.js?v=taiwan-v2-15" defer></script>
+<link rel="stylesheet" href="styles.css?v=taiwan-v2-16"><link rel="stylesheet" href="v2.css?v=taiwan-v2-16"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script><script src="quick-entry.js?v=taiwan-v2-16" defer></script><script src="app.js?v=taiwan-v2-16" defer></script><script src="cloud-config.js?v=taiwan-v2-16" defer></script><script src="cloud.js?v=taiwan-v2-16" defer></script>
+<script src="mobile-ui.js?v=taiwan-v2-16" defer></script>
+<script src="v2.js?v=taiwan-v2-16" defer></script>
 </head>
 <body>
 <section id="auth-restoring" class="auth-restoring" role="status" aria-live="polite" aria-label="正在恢復登入"><div class="restoring-shell"><div class="restoring-brand"><img src="assets/travel-brand-v2.png" width="44" height="44" alt=""><span>旅行手帳</span></div><p>正在開啟手帳…</p><div class="restoring-title" aria-hidden="true"></div><div class="restoring-dates" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="restoring-row" aria-hidden="true"></div><div class="restoring-row" aria-hidden="true"></div></div></section>
@@ -21,6 +21,7 @@
 <div class="v2-week" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
 <div class="v2-grid" id="v2-cal-grid" aria-label="行事曆"></div>
 <div id="v2-map" aria-label="台灣活動地圖"></div>
+<div class="v2-locate-row"><button type="button" class="v2-chip" id="v2-locate-btn">📍 我的位置</button><span id="v2-locate-status" class="v2-locate-status"></span></div>
 <div class="v2-filters" id="v2-region-filters" aria-label="地區篩選"></div>
 <div class="v2-filters v2-district-filters" id="v2-district-filters" aria-label="區域篩選" hidden></div>
 <div class="v2-filters" id="v2-filters" aria-label="分類篩選"></div>

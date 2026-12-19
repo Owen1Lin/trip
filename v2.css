@@ -91,3 +91,6 @@
 .v2-district-filters{padding-left:10px;border-left:3px solid rgba(23,78,70,.25);margin-left:2px}
 .v2-chip-sub{min-height:34px;font-size:.85rem;padding:4px 11px}
 .v2-loc-tag{display:inline-block;background:#174e46;color:#fff;border-radius:6px;padding:1px 6px;margin-right:7px;font-size:.8rem;font-weight:700;vertical-align:1px}
+.v2-locate-row{display:flex;align-items:center;gap:8px;padding:2px 0 8px}
+.v2-locate-status{font-size:.85rem;opacity:.75}
+.v2-dist{font-size:.78rem;color:#2b7fff;font-weight:700;white-space:nowrap}

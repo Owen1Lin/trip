@@ -21,6 +21,7 @@
   let categoryFilter = '全部';
   let regionFilter = '全部地區';
   let districtFilter = '全部區域';
+  let myPos = null;
   let showVisited = false;
   const expandedIds = new Set();
   let map = null;
@@ -66,6 +67,7 @@
     return `<article class="v2-card${extraCls}${open ? ' is-open' : ''}" id="v2-card-${esc(a.id)}" data-v2-card="${esc(a.id)}">
       <button type="button" class="v2-card-head" data-v2-toggle-card="${esc(a.id)}" aria-expanded="${open}">
         <span class="v2-card-title"><span class="v2-loc-tag">${esc(locPrefix(a))}</span>${esc(a.title)}</span>
+        ${myPos && a.lat != null && a.lng != null ? `<span class="v2-dist">${distanceKm(myPos, a) < 1 ? Math.round(distanceKm(myPos, a) * 1000) + 'm' : distanceKm(myPos, a).toFixed(1) + 'km'}</span>` : ''}
         <span class="v2-long-badge ${badge.cls}">${esc(badge.text)}</span>
         <span class="v2-card-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
       </button>
@@ -220,7 +222,7 @@
     }
     const dayList = activities
       .filter(a => a.status === 'scheduled' && !isLong(a) && a.event_date === selectedDate && visible(a))
-      .sort((x, y) => String(x.start_time || '99').localeCompare(String(y.start_time || '99')));
+      .sort((x, y) => myPos ? distanceKm(myPos, x) - distanceKm(myPos, y) : String(x.start_time || '99').localeCompare(String(y.start_time || '99')));
     const longThatDay = activities.some(a => a.status === 'scheduled' && isLong(a) && coversDate(a, selectedDate) && visible(a));
     $('#v2-day-title').textContent = `${selectedDate} 的活動`;
     $('#v2-day-list').innerHTML = dayList.length ? dayList.map(cardHtml).join('')
@@ -642,6 +644,21 @@
       renderAll();
     });
     $('#v2-visited-toggle')?.addEventListener('click', () => { showVisited = !showVisited; renderLists(); });
+    $('#v2-locate-btn')?.addEventListener('click', () => {
+      const status = $('#v2-locate-status');
+      if (!navigator.geolocation) { status.textContent = '這個瀏覽器不支援定位'; return; }
+      status.textContent = '定位中…';
+      navigator.geolocation.getCurrentPosition(pos => {
+        myPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const nearest = activities.filter(a => a.lat != null && a.lng != null && a.status !== 'visited')
+          .sort((x, y) => distanceKm(myPos, x) - distanceKm(myPos, y))[0];
+        status.textContent = nearest
+          ? `已定位・最近的活動在${areaOf(nearest)}（${distanceKm(myPos, nearest).toFixed(1)}km）：${nearest.title}`
+          : '已定位';
+        renderAll();
+        if (map) { L.circleMarker([myPos.lat, myPos.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#2b7fff', fillOpacity: 1 }).addTo(map).bindPopup('你在這裡'); }
+      }, () => { status.textContent = '定位失敗，請確認已允許網站使用定位'; }, { enableHighAccuracy: true, timeout: 10000 });
+    });
     document.addEventListener('click', async event => {
       const day = event.target.closest('[data-v2-date]');
       if (day) { selectedDate = day.dataset.v2Date; renderAll(); return; }
